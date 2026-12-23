@@ -4,8 +4,8 @@ import data from '../source/rosenberg.json';
 
 export const ITEMS: readonly string[] = data.test.items;
 export const COUNT = ITEMS.length;
-/** Хэрэглэгчид 4–1 гэж харагдана, дотоод утга 3–0. */
-export const OPTIONS = data.test.options.map((o) => ({ v: o.v, shown: String(o.v + 1), text: o.t }));
+/** Хэрэглэгчид 1–4 дарааллаар харагдана, дотоод утга 0–3. Тоо, утга нь эх тесттэй ижил, зөвхөн дараалал өөр. */
+export const OPTIONS = data.test.options.map((o) => ({ v: o.v, shown: String(o.v + 1), text: o.t })).sort((a, b) => a.v - b.v);
 
 const REVERSE = new Set(data.test.scoring.reverse);
 /** Аппын түгжээтэй дүрэмтэй ижил: 6, 9-р асуултад «Бүрэн санал нийлж байна» (v = 3). */

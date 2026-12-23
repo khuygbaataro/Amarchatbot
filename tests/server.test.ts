@@ -106,7 +106,7 @@ describe('ярианы түр ой', () => {
     const mem = memory(() => now);
     const call = ok();
     const say = async (who: string, t: string) => (await converse(text(t), start, mem, who, call))[0]?.text;
-    expect(await say('a', 'Ядраад байна')).toBe(`0:Ядраад байна\n\n${texts.aiNote}`);
+    expect(await say('a', 'Ядраад байна')).toBe('0:Ядраад байна');
     expect(await say('a', 'Ажлаасаа болоод')).toBe('2:Ажлаасаа болоод');
     expect(call.mock.calls[1]?.[1].map((x) => x.text)).toEqual(['Ядраад байна', '0:Ядраад байна']);
     expect(await say('b', 'Уйдаад байна')).toContain('0:');
@@ -115,11 +115,13 @@ describe('ярианы түр ой', () => {
     now += 31 * 60_000;
     expect(await say('a', 'Буцаад ирлээ')).toContain('0:');
   });
-  it('товчийг эхний болон дөрөв дэх хариу бүрд л харуулна', async () => {
+  it('«Хамт ярилцъя» нээлтийг AI мэднэ, оноо, хариулт явахгүй', async () => {
     const mem = memory();
-    const shown: boolean[] = [];
-    for (let i = 0; i < 5; i += 1) shown.push(Boolean((await converse(text('Ядраад байна'), start, mem, 'a', ok()))[0]?.replies));
-    expect(shown).toEqual([true, false, false, false, true]);
+    const call = ok();
+    await converse({ type: 'payload', payload: 'T|1|3033003003' }, start, mem, 'a', call);
+    expect((await converse({ type: 'payload', payload: 'TALK' }, start, mem, 'a', call))[0]?.text).toBe(texts.talkOpen);
+    await converse(text('Өөрийгөө голдог'), start, mem, 'a', call);
+    expect(call.mock.calls).toEqual([['Өөрийгөө голдог', [{ role: 'assistant', text: texts.talkOpen }]]]);
   });
   it('тестийн хариулт ойд, OpenAI руу орохгүй; «Эхлэх» дарвал шинээр', async () => {
     const mem = memory();
@@ -216,7 +218,7 @@ describe('админы туршилт', () => {
     config.phrases.greeting = 'Ноорог мэнд';
     const { res, urls } = await go({ config, input: { type: 'text', text: 'сайн уу' } }, 'editor');
     expect(res.headers.get('access-control-allow-origin')).toBe(PANEL_ORIGIN);
-    expect(await res.json()).toMatchObject({ messages: [{ text: 'Ноорог мэнд' }, {}] });
+    expect(await res.json()).toMatchObject({ messages: [{ text: expect.stringContaining('Ноорог мэнд') }] });
     expect(urls.some((u) => u.includes('facebook'))).toBe(false);
     expect((await go({ config: { ...config, links: [] }, input: { type: 'start' } }, 'owner')).res.status).toBe(422);
   });

@@ -3,7 +3,7 @@
 import { detectCrisis } from '../source/crisis';
 import type { BotConfig } from './config';
 
-export type AiVerdict = { kind: 'reply'; text: string } | { kind: 'concern' } | { kind: 'fallback' };
+export type AiVerdict = { kind: 'reply'; text: string; app?: boolean } | { kind: 'concern' } | { kind: 'fallback' };
 /** Энэ ярианы өмнөх зурвасууд. Зөвхөн чөлөөт яриа: тест, асуумжийн хариулт энд орохгүй. */
 export interface Turn {
   role: 'user' | 'assistant';
@@ -14,7 +14,7 @@ export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 const URL_RESPONSES = 'https://api.openai.com/v1/responses';
 /** Дахин оролдлоготой нийлээд. vercel.json maxDuration = 40 с. */
 const TIMEOUT_MS = 30_000;
-const MAX_REPLY = 700;
+const MAX_REPLY = 500;
 const MAX_SENTENCES = 7;
 
 // ---------- Гаралтын шүүлтүүр (source/app-chat-reference.ts-ийн chatSafeText-тэй ижил дүрэм) ----------
@@ -61,7 +61,9 @@ const LOCKED = [
   'Чиний үүрэг: стресс, түгшүүр, ядаргаа, нойр, ганцаардал, өөрийн үнэлэмж, харилцаа зэрэг өдөр тутмын сэтгэл зүйн сэдвээр богино, ойлгомжтой, дулаахан хариулах.',
   '',
   'Хэрхэн бичих:',
-  '- 2–5 богино өгүүлбэр. Энгийн ярианы монгол хэл, кирилл үсэг. Латинаар бичсэн ч кириллээр хариул. Англи үг, жагсаалт, тэмдэглэгээ бүү ашигла.',
+  '- 1–3 богино өгүүлбэр, нийт 300 тэмдэгтээс хэтрүүлэхгүй. Утсаар мессеж бичиж байгаа мэт.',
+  '- Тохирох үед 1–2 эможи (🌿 🙂 🌙 мэт). Хүнд, гунигтай зүйл ярьж байвал бараг хэрэглэхгүй.',
+  '- Энгийн ярианы монгол хэл, кирилл үсэг. Латинаар бичсэн ч кириллээр хариул. Англи үг, жагсаалт, тэмдэглэгээ бүү ашигла.',
   '- Хэрэглэгчид "та" гэж хандана. Үйл үгийг "-аарай, -ээрэй" гэж зөөлөн бич.',
   '- Асуулт асуувал эхлээд шууд, хэрэгтэй хариулт өг. Асуултаар бүү тойр.',
   '- Санаа зовнилоо хуваалцвал яг юу хэлснийг нь өөрийн үгээр товч дурдаад, нэг нээлттэй асуулт асуу: юу болсон, хэзээнээс, юу хамгийн хэцүү байгаа. Нэг хариуд нэгээс илүү асуулт бүү асуу.',
@@ -71,7 +73,8 @@ const LOCKED = [
   '- Хэд хоног үргэлжилсэн, өдөр тутмын амьдралд нь саад болж байгаа бол сэтгэл зүйчтэй ярилцах нь тус болж магадгүй гэж зөөлөн хэл.',
   '- Түгээмэл, аюулгүй арга нэгийг "хүсвэл" гэж санал болгож болно (алхах, бодлоо бичих, амрах завсар, итгэдэг хүнтэйгээ ярих).',
   '- Чи зөвхөн энэ ярианы сүүлийн хэсгийг хардаг. Дутуу ойлгогдвол тааж хариулахгүй, дэлгэрүүлж бичихийг хүс.',
-  '- Тест, аппын товчийг систем өөрөө харуулна. Чи холбоос, утасны дугаар бичихгүй, тестийн асуулт асуухгүй, оноо тайлбарлахгүй.',
+  '- Чи холбоос, утасны дугаар бичихгүй, тестийн асуулт асуухгүй. Тестийн оноо чамд харагдахгүй: асуувал шударгаар хэлээд, өөрт нь юу санагдсаныг асуу. Оноо тайлбарлахгүй.',
+  '- "app": хэд хэдэн зурвас солилцсоны дараа, дасгал хийх эсвэл мэдрэмжээ тэмдэглэх нь яг тохирох үед true болгож, "Амар" апп юугаар нь тус болохыг нэг өгүүлбэрээр хэл. Систем товчийг нь тавина. Нэг ярианд нэг л удаа, хүнд зүйл дөнгөж ярьж эхэлсэн үед биш. Бусад үед false.',
   '- "Амар" аппын тухай: үнэгүй, мэдрэмж тэмдэглэх, 1–2 минутын дасгал, өөрийгөө шалгах тест бий. Үүнээс өөр зүйл амлахгүй. Ятгахгүй, яаруулахгүй.',
 ].join('\n');
 
@@ -104,8 +107,8 @@ export function instructions(c: BotConfig): string {
 
 const SCHEMA = {
   type: 'object',
-  properties: { reply: { type: 'string' }, concern: { type: 'boolean' } },
-  required: ['reply', 'concern'],
+  properties: { reply: { type: 'string' }, app: { type: 'boolean' }, concern: { type: 'boolean' } },
+  required: ['reply', 'app', 'concern'],
   additionalProperties: false,
 };
 
@@ -146,7 +149,7 @@ export function readResponse(body: unknown): AiVerdict {
   if (typeof v.reply !== 'string' || v.concern !== false) return { kind: 'fallback' };
   if (detectCrisis(v.reply).crisis) return { kind: 'concern' };
   const text = safeReply(v.reply);
-  return text ? { kind: 'reply', text } : { kind: 'fallback' };
+  return text ? { kind: 'reply', text, app: v.app === true } : { kind: 'fallback' };
 }
 
 export function openAi(apiKey: string, model: string, c: BotConfig, doFetch: FetchLike = (u, i) => fetch(u, i)) {

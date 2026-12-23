@@ -4,7 +4,7 @@ import { detectCrisis } from '../source/crisis';
 import texts from '../content/bot.json';
 import { openAi } from './ai';
 import type { AiVerdict, FetchLike, Turn } from './ai';
-import { respond } from './flow';
+import { PAYLOAD, respond } from './flow';
 import type { FlowDeps, Input } from './flow';
 import type { OutMessage } from './messages';
 import type { Live } from './liveConfig';
@@ -19,7 +19,6 @@ const TALK_TURNS = 12;
 const TALK_MS = 30 * 60_000;
 interface Talk {
   at: number;
-  count: number;
   turns: Turn[];
 }
 
@@ -32,12 +31,12 @@ export function memory(now: () => number = Date.now) {
   return {
     talk(key: string): Talk {
       for (const [k, x] of talks) if (now() - x.at > TALK_MS) talks.delete(k);
-      return talks.get(hash(key)) ?? { at: 0, count: 0, turns: [] };
+      return talks.get(hash(key)) ?? { at: 0, turns: [] };
     },
     remember(key: string, ...add: Turn[]): void {
       const old = this.talk(key);
       if (talks.size >= 2000) talks.clear();
-      talks.set(hash(key), { at: now(), count: old.count + 1, turns: [...old.turns, ...add].slice(-TALK_TURNS) });
+      talks.set(hash(key), { at: now(), turns: [...old.turns, ...add].slice(-TALK_TURNS) });
     },
     forget(key: string): void {
       talks.delete(hash(key));
@@ -70,7 +69,7 @@ type Call = (text: string, history: readonly Turn[]) => Promise<AiVerdict>;
 /** Хариу бэлдэнэ, чөлөөт яриаг түр санана. Webhook, админы туршилт хоёул үүгээр явна. */
 export async function converse(input: Input, d: Pick<FlowDeps, 'config' | 'version'>, mem: ReturnType<typeof memory>, key: string, call: Call | null): Promise<OutMessage[]> {
   if (input.type === 'start') mem.forget(key);
-  const { turns, count } = mem.talk(key);
+  const { turns } = mem.talk(key);
   const ai = call
     ? async (text: string): Promise<AiVerdict> => {
         if (!mem.allowAi(key)) return { kind: 'fallback' };
@@ -82,7 +81,9 @@ export async function converse(input: Input, d: Pick<FlowDeps, 'config' | 'versi
         return v;
       }
     : null;
-  const out = await respond(input, { ...d, ai, turn: count });
+  const out = await respond(input, { ...d, ai });
+  // «Хамт ярилцъя»: AI юу асуусныг мэдэж үргэлжлүүлнэ. Оноо, хариулт энд орохгүй.
+  if (call && input.type === 'payload' && input.payload === PAYLOAD.talk) mem.remember(key, { role: 'assistant', text: texts.talkOpen });
   // Аюулын зурвасыг өөрийг нь санахгүй: зөвхөн тусламжийн утас өгснөө мэдэж, дараа нь болгоомжтой ярина.
   if (call && out[0]?.text === texts.crisis) {
     mem.forget(key);

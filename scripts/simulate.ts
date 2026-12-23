@@ -24,7 +24,7 @@ async function say(shown: string, input: Input): Promise<OutMessage[]> {
 async function main() {
   await say('Сайн байна уу', { type: 'text', text: 'Сайн байна уу' });
   await say('[Тест эхлэх]', { type: 'payload', payload: 'START' });
-  let out = await say('[Зөвшөөрч байна]', { type: 'payload', payload: 'CONSENT' });
+  let out = await say('[Эхэлье]', { type: 'payload', payload: 'CONSENT' });
   for (const p of picks) {
     const r = out.at(-1)?.replies?.find((x) => x.title === p);
     if (!r) throw new Error('no button');
