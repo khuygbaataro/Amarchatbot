@@ -27,6 +27,9 @@ export interface Result {
   text: string;
 }
 
+/** AI-д өгөх түвшний тайлбар: сэтгэл зүйчийн бичвэр, 10–40 оноогоор. */
+export const LEVELS_TEXT = data.result.levels.map((l) => `- ${l.min + COUNT}–${l.max + COUNT}: ${l.label}. ${l.text}`).join('\n');
+
 export function scoreAnswers(answers: string): Result {
   if (!new RegExp(`^[0-3]{${COUNT}}$`).test(answers)) throw new Error('incomplete answers');
   const raw = [...answers].reduce((sum, d, i) => sum + (REVERSE.has(i + 1) ? 3 - Number(d) : Number(d)), 0);

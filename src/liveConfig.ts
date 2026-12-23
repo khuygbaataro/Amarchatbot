@@ -3,7 +3,7 @@
 import { detectCrisis } from '../source/crisis';
 import bundledJson from '../content/default-config.json';
 import type { FetchLike } from './ai';
-import { validateBotConfig } from './config';
+import { upgradeBotConfig, validateBotConfig } from './config';
 import type { BotConfig } from './config';
 
 export const DEFAULT_CONFIG = bundledJson as BotConfig;
@@ -39,7 +39,7 @@ export function configLoader(env: Env, doFetch: FetchLike = (u, i) => fetch(u, i
       const row = ((await res.json()) as { version?: unknown; doc?: unknown }[])[0];
       if (!row) last = { config: DEFAULT_CONFIG, version: 0 };
       else if (typeof row.version === 'number' && (row.doc === null || isValid(row.doc))) {
-        last = { config: row.doc === null ? DEFAULT_CONFIG : row.doc, version: row.version };
+        last = { config: row.doc === null ? DEFAULT_CONFIG : upgradeBotConfig(row.doc, DEFAULT_CONFIG), version: row.version };
       } else console.error('config', 'invalid');
     } catch {
       console.error('config', 'unreachable');

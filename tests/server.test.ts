@@ -121,7 +121,7 @@ describe('ярианы түр ой', () => {
     await converse(text('Ажлаасаа ядарч байна'), start, mem, 'a', call);
     await converse(text('reset'), start, mem, 'a', call);
     await converse(text('тийм'), start, mem, 'a', call);
-    expect(call.mock.calls.at(-1)).toEqual(['тийм', [{ role: 'assistant', text: DEFAULT_CONFIG.phrases.greeting }]]);
+    expect(call.mock.calls.at(-1)).toEqual(['тийм', [{ role: 'assistant', text: DEFAULT_CONFIG.phrases.greeting }], '']);
   });
   it('«Хамт ярилцъя» нээлтийг AI мэднэ, оноо, хариулт явахгүй', async () => {
     const mem = memory();
@@ -129,7 +129,7 @@ describe('ярианы түр ой', () => {
     await converse({ type: 'payload', payload: 'T|1|3033003003' }, start, mem, 'a', call);
     expect((await converse({ type: 'payload', payload: 'TALK' }, start, mem, 'a', call))[0]?.text).toBe(texts.talkOpen);
     await converse(text('Өөрийгөө голдог'), start, mem, 'a', call);
-    expect(JSON.stringify(call.mock.calls)).not.toMatch(/3033003003|40 \/ 40|\d+ \/ 40/);
+    expect(JSON.stringify(call.mock.calls)).not.toContain('3033003003');
     expect(call.mock.calls[0]?.[1].at(-1)).toEqual({ role: 'assistant', text: texts.talkOpen });
   });
   it('тест → үр дүн → «тийм» → тайлбар; дараагийн яриа апп санал болгосныг мэднэ', async () => {
@@ -142,7 +142,12 @@ describe('ярианы түр ой', () => {
     expect(await say('tiim')).toHaveLength(2);
     expect(call).not.toHaveBeenCalled();
     await say('Ажлаасаа ядарч байна');
-    expect(call.mock.calls[0]?.[1].map((x) => x.text)).toEqual([texts.aiSaysStarted, `${texts.aiSaysResult} ${DEFAULT_CONFIG.phrases.afterResult}`, texts.aiSaysExplained]);
+    expect(call.mock.calls[0]?.[1].map((x) => x.text)).toEqual([texts.aiSaysStarted, `${texts.aiSaysResult} ${DEFAULT_CONFIG.phrases.afterResult}`, texts.aiSaysExplained, texts.aiSaysInvited]);
+    expect(call.mock.calls[0]?.at(2)).toBe('25/40, Өөрийн үнэлэмж дунд (хэвийн)');
+    expect((await say('ok'))[0]).not.toContain('https://');
+    const body = JSON.stringify(requestBody('tmu', DEFAULT_CONFIG, 'm', [], '22/40, Өөрийн үнэлэмж бага'));
+    expect(body).toContain('Хэрэглэгчийн тестийн дүн: 22/40');
+    expect(body).toContain('10–24: Өөрийн үнэлэмж бага');
   });
   it('тестийн хариулт ойд, OpenAI руу орохгүй; «Эхлэх» дарвал шинээр', async () => {
     const mem = memory();

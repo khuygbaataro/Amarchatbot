@@ -86,24 +86,32 @@ describe('тестийн урсгал', () => {
     expect(all((await run('1411441441')).out)).toMatch(/1800-2000/);
     expect(all((await run('1411431431')).out)).not.toContain('1800');
   });
-  it('тайлбар: тийм → сэтгэл зүйчийн бичвэр + аппын холбоос, үгүй → зөвхөн апп', async () => {
+  it('үр дүн → тийм → тайлбар, аппыг асууна (холбоосгүй) → ok → хэрхэн орох', async () => {
     const answers = '3333333333';
-    const d = deps({ test: { answers, asked: true }, ai: async () => ({ kind: 'reply', text: 'Ойлголоо.' }) });
+    const ai = async (): Promise<AiVerdict> => ({ kind: 'reply', text: 'Ойлголоо.' });
+    const d = deps({ test: { answers, ask: 'explain' }, ai });
     for (const t of ['тийм', 'Тэгээрэй', 'za', 'tiim ee', 'тайлбарлаад өгөөч']) {
       const out = await type(t, d);
-      expect([t, out.length, out[0]?.text]).toEqual([t, 2, scoreAnswers(answers).text]);
-      expect(out[1]?.text).toContain('https://aiasia.vercel.app/\n');
-      expect(JSON.stringify(out)).not.toMatch(/1800|replies|buttons/);
+      expect([t, out]).toEqual([t, [{ text: scoreAnswers(answers).text }, { text: DEFAULT_CONFIG.phrases.appInvite }]]);
+      expect(JSON.stringify(out)).not.toMatch(/1800|https?:/);
     }
-    const no = await type('үгүй', d);
-    expect(no).toHaveLength(1);
-    expect(no[0]?.text).toContain(DEFAULT_CONFIG.phrases.appInvite);
-    for (const t of ['тайлбар хэрэггүй ээ, ядарч байна', 'Ажлаасаа ядарсан']) expect((await type(t, d))[0]?.text).toBe('Ойлголоо.');
-    expect(await type('тийм', { ...d, test: { answers, asked: false } })).toEqual([{ text: 'Ойлголоо.' }]);
-    expect(await type('амиа хорлохыг хүсэж байна', d)).toEqual([{ text: texts.crisis }]);
+    expect(await type('үгүй', d)).toEqual([{ text: DEFAULT_CONFIG.phrases.appInvite }]);
+    for (const t of ['тайлбар хэрэггүй ээ, ядарч байна', 'Ажлаасаа ядарсан', 'tmu', 'tiimuu']) expect([t, (await type(t, d))[0]?.text]).toEqual([t, 'Ойлголоо.']);
+    const asked = deps({ test: { answers, ask: 'app', invited: true }, ai });
+    for (const t of ['ok', 'за', 'тэгье', 'явуулаарай', 'ywuulaarai', 'үзье']) {
+      const out = await type(t, asked);
+      expect([t, out.length, out[0]?.text.includes('https://aiasia.vercel.app/')]).toEqual([t, 1, true]);
+    }
+    for (const t of ['үгүй', 'tiimuu gesen ymaa', '22/40 gej baina shde']) expect(await type(t, asked)).toEqual([{ text: 'Ойлголоо.' }]);
+    expect(await type('амиа хорлохыг хүсэж байна', asked)).toEqual([{ text: texts.crisis }]);
+  });
+  it('админ асуултгүй бичсэн ч үзэх эсэхийг асууна', async () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.phrases.appInvite = 'Апп үзээрэй.';
+    expect((await type('үгүй', deps({ config, test: { answers: '3333333333', ask: 'explain' } })))[0]?.text).toBe(`Апп үзээрэй.\n\n${texts.appAsk}`);
   });
   it('товчны оронд тоо бичсэн ч тест үргэлжилнэ', async () => {
-    expect((await type('4', deps({ test: { answers: '33', asked: false } })))[0]?.text).toContain('4/10');
+    expect((await type('4', deps({ test: { answers: '33' } })))[0]?.text).toContain('4/10');
   });
   it('эвдэрсэн, танихгүй товч → дахин эхлүүлэх', async () => {
     for (const p of ['', 'T|1|9', 'T|2|333', 'T|1|33333333333', 'G|1|', 'F|0|none||', '{"a":1}', 'x'.repeat(5000)]) {
@@ -155,9 +163,9 @@ describe('чөлөөт яриа, асуумж', () => {
       expect([t, (await type(t, no))[0]?.text]).toEqual([t, 'Ойлголоо.']);
     expect((await type('тийм', deps({ ai: async () => ({ kind: 'reply', text: 'За.', test: true }) })))[0]?.text).toContain('1/10');
   });
-  it('AI аппыг санал болговол холбоос нь текстэд; чатад OpenAI-ийн тухай бичихгүй', async () => {
+  it('AI аппыг санал зөвшөөрснийг таньвал заавар, холбоос; чатад OpenAI-ийн тухай бичихгүй', async () => {
     const reply = (app: boolean) => deps({ ai: async () => ({ kind: 'reply', text: 'Ойлголоо.', app }) });
-    expect(await type('Ядраад байна', reply(true))).toEqual([{ text: 'Ойлголоо.\n\nhttps://aiasia.vercel.app/' }]);
+    expect(await type('Ядраад байна', reply(true))).toEqual([{ text: texts.appHow.replace('{url}', 'https://aiasia.vercel.app/') }]);
     expect(await type('Ядраад байна', reply(false))).toEqual([{ text: 'Ойлголоо.' }]);
     expect(JSON.stringify(texts)).not.toMatch(/openai/i);
   });

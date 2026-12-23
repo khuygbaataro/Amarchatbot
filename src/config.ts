@@ -107,6 +107,21 @@ export interface ConfigIssue {
   at: string;
 }
 
+/** Манай өмнөх анхны бичвэрүүд. Админ өөрөө засаагүй, хэвээр нь нийтэлсэн бол шинэ анхны бичвэр орно. */
+const OLD_PHRASES: Partial<Record<keyof BotPhrases, readonly string[]>> = {
+  afterResult: ['Үр дүнг тань тайлбарлаж өгөх үү? 🙂'],
+  appInvite: [
+    '«Амар» апп дээр мэдрэмжээ тэмдэглээд, 1–2 минутын дасгал хийж үзээрэй 🌿 Үнэгүй.',
+    'Манай «Амар» апп дээр мэдрэмжээ тогтмол тэмдэглээд, богино дасгал хийж сэтгэл зүйн дархлаагаа нэмэгдүүлээрэй 🌿 Надтай ч эндээ сэтгэл зүйн талаар чөлөөтэй ярилцаж болно шүү.',
+  ],
+  notUnderstood: ['Уучлаарай, сайн ойлгосонгүй. Доорхоос сонгоод үзээрэй 🙂'],
+};
+export function upgradeBotConfig(c: BotConfig, defaults: BotConfig): BotConfig {
+  const phrases = { ...c.phrases };
+  for (const k of PHRASE_KEYS) if (OLD_PHRASES[k]?.includes(phrases[k].trim())) phrases[k] = defaults.phrases[k];
+  return { ...c, phrases };
+}
+
 export const phraseLimit = (k: keyof BotPhrases): number => (k === 'appInvite' ? LIMITS.appInvite : LIMITS.phrase);
 
 const PAYLOAD_ID = /^[a-z0-9-]{1,40}$/;

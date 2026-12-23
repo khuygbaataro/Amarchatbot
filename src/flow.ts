@@ -20,15 +20,17 @@ export interface FlowDeps {
   version: number;
   /** null = AI унтраалттай. */
   ai: ((text: string) => Promise<AiVerdict>) | null;
-  /** Энэ ярианы тест: түр ойд л байна. AI руу хэзээ ч явахгүй. */
+  /** Энэ ярианы тест: түр ойд л байна. AI руу зөвхөн нийт дүн явна. */
   test?: TestState | undefined;
-  /** Тестийн явц, AI-д мэдэгдэх ерөнхий өгүүлбэр (оноо, хариултгүй). */
-  note?: (test: TestState, say?: string) => void;
+  /** Тестийн явц, AI-ийн ойд үлдэх ерөнхий өгүүлбэр (хариултгүй). */
+  note?: (test: TestState | undefined, say?: string) => void;
 }
 export interface TestState {
   answers: string;
-  /** «Тайлбарлаж өгөх үү?» гэж дөнгөж асуусан. */
-  asked: boolean;
+  /** Дөнгөж юу асуусан: үр дүнгийн талаар ярилцах уу, аппыг үзэх үү. */
+  ask?: 'explain' | 'app' | undefined;
+  /** Аппыг нэг удаа санал болгосон. */
+  invited?: boolean | undefined;
 }
 
 export const PAYLOAD = {
@@ -71,7 +73,7 @@ function greeting(d: FlowDeps): OutMessage[] {
 }
 
 function question(d: FlowDeps, answers: string): OutMessage {
-  d.note?.({ answers, asked: false }, answers ? undefined : texts.aiSaysStarted);
+  d.note?.({ answers, invited: d.test?.invited }, answers ? undefined : texts.aiSaysStarted);
   const n = answers.length + 1;
   const options = OPTIONS.map((o) => `${o.shown} – ${o.text}`).join('\n');
   const intro = answers ? '' : `${d.config.phrases.testIntro}\n\n`;
@@ -81,11 +83,21 @@ function question(d: FlowDeps, answers: string): OutMessage {
   };
 }
 
-const appInvite = (d: FlowDeps): OutMessage => ({ text: `${d.config.phrases.appInvite}\n\n${appLink(d.config).url}\n\n${texts.browserHint}` });
+/** Эхлээд асууна, холбоосыг зөвшөөрсний дараа л явуулна. */
+function appInvite(d: FlowDeps, answers: string): OutMessage {
+  d.note?.({ answers, ask: 'app', invited: true }, texts.aiSaysInvited);
+  const text = d.config.phrases.appInvite;
+  return { text: text.includes('?') ? text : `${text}\n\n${texts.appAsk}` };
+}
 
-/** Нэг богино зурвас, төгсгөлд нь «тайлбарлаж өгөх үү?». */
+function appHow(d: FlowDeps): OutMessage[] {
+  d.note?.(d.test && { ...d.test, ask: undefined, invited: true }, texts.aiSaysApp);
+  return [{ text: texts.appHow.replace('{url}', appLink(d.config).url) }];
+}
+
+/** Нэг богино зурвас, төгсгөлд нь «ярилцах уу?». */
 function result(d: FlowDeps, answers: string): OutMessage[] {
-  d.note?.({ answers, asked: true }, `${texts.aiSaysResult} ${d.config.phrases.afterResult}`);
+  d.note?.({ answers, ask: 'explain', invited: d.test?.invited }, `${texts.aiSaysResult} ${d.config.phrases.afterResult}`);
   const r = scoreAnswers(answers);
   const main = `${texts.resultTitle}\n${texts.resultScore.replace('{score}', String(r.score)).replace('{label}', r.label)}\n${texts.resultNote}`;
   // Зөвхөн оноо бага БӨГӨӨД 6, 9-р асуултад бүрэн санал нийлсэн үед, нэг л удаа.
@@ -95,10 +107,12 @@ function result(d: FlowDeps, answers: string): OutMessage[] {
   return extra ? [{ text: linkText(extra) }, withForms(d, text, 'afterResult')] : [withForms(d, text, 'afterResult')];
 }
 
-/** Сэтгэл зүйчийн тайлбар үг үсгээрээ, дараа нь апп руу урина. */
+/** Сэтгэл зүйчийн тайлбар үг үсгээрээ, дараа нь аппыг нэг удаа санал болгоно. */
 function explanation(d: FlowDeps, answers: string): OutMessage[] {
-  d.note?.({ answers, asked: false }, texts.aiSaysExplained);
-  return [{ text: scoreAnswers(answers).text }, appInvite(d)];
+  const invited = d.test?.invited ?? false;
+  d.note?.({ answers, invited }, texts.aiSaysExplained);
+  const text = scoreAnswers(answers).text;
+  return invited ? [{ text }] : [{ text }, appInvite(d, answers)];
 }
 
 const test = (d: FlowDeps, answers: string): OutMessage[] => (answers.length === COUNT ? result(d, answers) : [question(d, answers)]);
@@ -141,7 +155,7 @@ function onPayload(d: FlowDeps, payload: string): OutMessage[] {
     case PAYLOAD.hotline:
       return [{ text: texts.hotline }];
     case PAYLOAD.app:
-      return [appInvite(d)];
+      return appHow(d);
     case PAYLOAD.talk:
       return d.ai ? [{ text: texts.talkOpen }] : [{ text: d.config.phrases.notUnderstood }];
     case 'GET_STARTED':
@@ -174,6 +188,7 @@ const wantsTest = (t: string): boolean => TEST_ONLY.test(t) || (t.length <= 60 &
 const END = '( ээ| аа| даа| шүү| тэг| ee| aa| daa| shuu| teg)?[\\s!?.🙂🌿👍]*$';
 const YES = new RegExp(`^(тийм|тэг\\p{L}*|за|ок|окей|болно|болох|өгөөч|өгөөрэй|хүсэж байна|tiim|tiimee|teg\\p{L}*|za|zaa|ok|okey|okay|yes|bolno|ugooch|uguuch|ogooch|👍)${END}`, 'iu');
 const NO = new RegExp(`^(үгүй|хэрэггүй|болье|дараа|ugui|vgvi|ugu|hereggui|heregguie|boliy|daraa|no)${END}`, 'iu');
+const YES_APP = /^((тийм|тэгье|за|ok|tiim|tegey|za) )?(үзье|үзэе|үзнэ|сонирх\p{L}*|явуул\p{L}*|uz(ey|ie|ii|ne)|sonirh\p{L}*|y[av]*w?uul\p{L}*)[\s!?.🙂👍]*$/iu;
 const EXPLAIN = /тайлбар|tailbar/iu;
 const EXPLAIN_NOT = /гүй|битгий|gui(?!\p{L})|gu(?!\p{L})|gvi|bitgii/iu;
 
@@ -185,11 +200,9 @@ async function onText(d: FlowDeps, raw: string): Promise<OutMessage[]> {
   if (GREETING.test(text) || isReset(text)) return greeting(d);
   const done = d.test?.answers.length === COUNT ? d.test : undefined;
   if (done) {
-    if (done.asked && NO.test(text)) {
-      d.note?.({ ...done, asked: false }, texts.aiSaysExplained);
-      return [appInvite(d)];
-    }
-    if ((done.asked && YES.test(text)) || (text.length <= 60 && EXPLAIN.test(text) && !EXPLAIN_NOT.test(text))) return explanation(d, done.answers);
+    if (done.ask === 'app' && (YES.test(text) || YES_APP.test(text))) return appHow(d);
+    if (done.ask === 'explain' && !done.invited && NO.test(text)) return [appInvite(d, done.answers)];
+    if ((done.ask === 'explain' && YES.test(text)) || (!done.invited && text.length <= 60 && EXPLAIN.test(text) && !EXPLAIN_NOT.test(text))) return explanation(d, done.answers);
   }
   if (wantsTest(text)) return [question(d, '')];
   if (/^[1-4]$/.test(text)) {
@@ -203,8 +216,9 @@ async function onText(d: FlowDeps, raw: string): Promise<OutMessage[]> {
   if (v.kind === 'fallback') return [{ text: texts.aiFallback }];
   if (v.test) return [question(d, '')];
   if (v.explain && done) return explanation(d, done.answers);
-  if (done?.asked) d.note?.({ ...done, asked: false });
-  return [{ text: v.app ? `${v.text}\n\n${appLink(d.config).url}` : v.text }];
+  if (v.app) return appHow(d);
+  if (done?.ask) d.note?.({ ...done, ask: undefined });
+  return [{ text: v.text }];
 }
 
 export async function respond(input: Input, d: FlowDeps): Promise<OutMessage[]> {

@@ -7,6 +7,7 @@ import type { AiVerdict, FetchLike, Turn } from './ai';
 import { isReset, PAYLOAD, respond } from './flow';
 import type { FlowDeps, Input, TestState } from './flow';
 import type { OutMessage } from './messages';
+import { COUNT, scoreAnswers } from './rosenberg';
 import type { Live } from './liveConfig';
 import { graphSender, parseEvents, validSignature } from './messenger';
 import type { Event, Sender } from './messenger';
@@ -20,7 +21,7 @@ const TALK_MS = 30 * 60_000;
 interface Talk {
   at: number;
   turns: Turn[];
-  /** Тестийн явц: үр дүнг тайлбарлахад л хэрэглэнэ, AI руу явахгүй. */
+  /** Тестийн явц: AI руу зөвхөн нийт дүн, түвшин явна, хариултууд явахгүй. */
   test?: TestState | undefined;
 }
 
@@ -70,7 +71,13 @@ export function memory(now: () => number = Date.now) {
   };
 }
 
-type Call = (text: string, history: readonly Turn[]) => Promise<AiVerdict>;
+type Call = (text: string, history: readonly Turn[], result?: string) => Promise<AiVerdict>;
+
+function resultFor(test: TestState | undefined): string {
+  if (test?.answers.length !== COUNT) return '';
+  const r = scoreAnswers(test.answers);
+  return `${r.score}/40, ${r.label}`;
+}
 
 /** Хариу бэлдэнэ, чөлөөт яриаг түр санана. Webhook, админы туршилт хоёул үүгээр явна. */
 export async function converse(input: Input, d: Pick<FlowDeps, 'config' | 'version'>, mem: ReturnType<typeof memory>, key: string, call: Call | null): Promise<OutMessage[]> {
@@ -82,9 +89,9 @@ export async function converse(input: Input, d: Pick<FlowDeps, 'config' | 'versi
         // Хоёр зурваст хувааж бичсэн аюулын дохиог барина.
         const before = turns.filter((t) => t.role === 'user').at(-1)?.text;
         if (before && detectCrisis(`${before} ${text}`).crisis) return { kind: 'concern' };
-        const v = await call(text, turns);
+        const v = await call(text, turns, resultFor(test));
         // Тест, тайлбар эхлүүлсэн бол AI-ийн үг хэрэглэгчид очоогүй: оронд нь note-ийн өгүүлбэр орно.
-        if (v.kind === 'reply') mem.remember(key, { role: 'user', text }, ...(v.test || (v.explain && test?.answers.length === 10) ? [] : [{ role: 'assistant' as const, text: v.text }]));
+        if (v.kind === 'reply') mem.remember(key, { role: 'user', text }, ...(v.test || v.app || (v.explain && test?.answers.length === COUNT) ? [] : [{ role: 'assistant' as const, text: v.text }]));
         return v;
       }
     : null;
@@ -93,7 +100,7 @@ export async function converse(input: Input, d: Pick<FlowDeps, 'config' | 'versi
     ai,
     test,
     note: (next, say) => {
-      mem.keepTest(key, next);
+      if (next) mem.keepTest(key, next);
       if (say && call) mem.remember(key, { role: 'assistant', text: say });
     },
   });
@@ -141,9 +148,9 @@ export async function handleEvent(e: Event, d: WebhookDeps, sender: Sender): Pro
   const call = key ? openAi(key, d.env.OPENAI_MODEL?.trim() || 'gpt-6-luna', config, d.fetch) : null;
   const talk: Call | null =
     on && call
-      ? async (text, history) => {
+      ? async (text, history, result) => {
           await sender.typing(e.psid);
-          return call(text, history);
+          return call(text, history, result);
         }
       : null;
   for (const m of await converse(e.input, { config, version }, d.memory, e.psid, talk)) {
