@@ -30,7 +30,7 @@
 5. **Webhooks → Configure**: Callback URL `https://<бот>.vercel.app/api/webhook`, Verify token = таны `VERIFY_TOKEN` → **Verify and save**.
 6. Хуудасны ард **Add subscriptions** → `messages`, `messaging_postbacks` хоёрыг сонгоно.
 
-## 3. «Эхлэх» товч, доод цэс
+## 3. «Эхлэх» товч
 Компьютер дээрээ энэ хавтсанд `.env` файл үүсгээд зөвхөн `PAGE_ACCESS_TOKEN=...` гэж бичнэ (git-д орохгүй).
 
 ```powershell
@@ -43,7 +43,6 @@ npm run setup:messenger
 ```powershell
 npm run setup:messenger -- --apply
 ```
-Апп руу очих хаяг, товчны нэрийг панелаас солибол энэ командыг дахин ажиллуулна (`.env`-д `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` бас хэрэгтэй).
 
 ## 4. Админ панел
 1. Supabase → SQL Editor → аппын репогийн `supabase/migrations/0005_chatbot.sql` → **Run**.
@@ -52,9 +51,8 @@ npm run setup:messenger -- --apply
 
 ## 5. Шалгах
 Хуудас руугаа админ эрхтэй хаягаараа бичнэ:
-- [ ] «Эхлэх» → AI туслах гэсэн мэдэгдэл → 18+ зөвшөөрөл → 10 асуулт → `… / 40`
-- [ ] «Апп нээх» утсан дээр нээгдэнэ. Google нэвтрэлтийг Chrome, Safari дээр шалгана: Messenger-ийн доторх хөтөч дээр Google ихэвчлэн хориглодог
-- [ ] «Тусламжийн утас» → 1800-2000
+- [ ] «reset» → мэндчилгээ → «тест бөглөе» → 10 асуулт (товч зөвхөн 1–4) → `… / 40` → «тийм» → тайлбар, аппын холбоос
+- [ ] Аппын холбоос утсан дээр нээгдэнэ. Google нэвтрэлтийг Chrome, Safari дээр шалгана: Messenger-ийн доторх хөтөч дээр Google ихэвчлэн хориглодог
 - [ ] Аюулын дохиотой зурваст AI хариулахгүй, 1800-2000 гарна
 - [ ] Панелаас мэндчилгээг өөрчилж нийтлээд 1 минутын дараа шинээр эхлэхэд солигдсон
 - [ ] `BOT_AI_ENABLED=true` болгоод (Redeploy) энгийн асуулт асуух

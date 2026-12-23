@@ -22,6 +22,8 @@ export interface Result {
   score: number;
   raw: number;
   label: string;
+  /** Хамгийн доод түвшин. */
+  low: boolean;
   text: string;
 }
 
@@ -30,5 +32,5 @@ export function scoreAnswers(answers: string): Result {
   const raw = [...answers].reduce((sum, d, i) => sum + (REVERSE.has(i + 1) ? 3 - Number(d) : Number(d)), 0);
   const level = data.result.levels.find((l) => raw >= l.min && raw <= l.max);
   if (!level) throw new Error('no level');
-  return { raw, score: raw + COUNT, label: level.label, text: level.text };
+  return { raw, score: raw + COUNT, label: level.label, low: level.min === 0, text: level.text };
 }

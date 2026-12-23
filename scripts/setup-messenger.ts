@@ -1,31 +1,13 @@
-// Хуудасны «Эхлэх» товч, үндсэн цэс, мэндчилгээг Meta-д бүртгэнэ. Нэг удаа, мөн апп-ын холбоос солигдвол дахин.
+// Хуудасны «Эхлэх» товч, мэндчилгээг Meta-д бүртгэнэ. Нэг удаа.
 //   npm run setup:messenger            → юу илгээхийг зөвхөн харуулна
 //   npm run setup:messenger -- --apply → .env дэх PAGE_ACCESS_TOKEN-оор илгээнэ
 import { existsSync } from 'node:fs';
-import texts from '../content/bot.json';
-import { APP_LINK_ID } from '../src/config';
-import { PAYLOAD } from '../src/flow';
-import { configLoader } from '../src/liveConfig';
 
 async function main() {
   if (existsSync('.env')) process.loadEnvFile('.env');
-  const { config } = await configLoader(process.env)();
-  const app = config.links.find((l) => l.id === APP_LINK_ID);
-  if (!app) throw new Error('app link missing');
   const profile = {
     get_started: { payload: 'GET_STARTED' },
-    greeting: [{ locale: 'default', text: 'Амар байна уу? Доорх товчийг дарж эхлээрэй. Энд AI туслах хариулна.' }],
-    persistent_menu: [
-      {
-        locale: 'default',
-        composer_input_disabled: false,
-        call_to_actions: [
-          { type: 'postback', title: texts.buttons.startTest, payload: PAYLOAD.start },
-          { type: 'web_url', title: app.button, url: app.url },
-          { type: 'postback', title: texts.buttons.hotline, payload: PAYLOAD.hotline },
-        ],
-      },
-    ],
+    greeting: [{ locale: 'default', text: 'Амар байна уу? 🌿 Сэтгэлд байгаа зүйлээ чөлөөтэй бичээрэй.' }],
   };
   if (!process.argv.includes('--apply')) {
     console.log(JSON.stringify(profile, null, 2));

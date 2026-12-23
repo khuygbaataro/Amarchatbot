@@ -129,16 +129,30 @@ describe('ярианы түр ой', () => {
     await converse({ type: 'payload', payload: 'T|1|3033003003' }, start, mem, 'a', call);
     expect((await converse({ type: 'payload', payload: 'TALK' }, start, mem, 'a', call))[0]?.text).toBe(texts.talkOpen);
     await converse(text('Өөрийгөө голдог'), start, mem, 'a', call);
-    expect(call.mock.calls).toEqual([['Өөрийгөө голдог', [{ role: 'assistant', text: texts.talkOpen }]]]);
+    expect(JSON.stringify(call.mock.calls)).not.toMatch(/3033003003|40 \/ 40|\d+ \/ 40/);
+    expect(call.mock.calls[0]?.[1].at(-1)).toEqual({ role: 'assistant', text: texts.talkOpen });
+  });
+  it('тест → үр дүн → «тийм» → тайлбар; дараагийн яриа апп санал болгосныг мэднэ', async () => {
+    const mem = memory();
+    const call = ok();
+    const say = async (t: string) => (await converse(text(t), start, mem, 'a', call)).map((m) => m.text);
+    expect((await say('test bugluy'))[0]).toContain('1/10');
+    for (let i = 2; i <= 10; i += 1) expect((await say('4'))[0]).toContain(`${i}/10`);
+    expect((await say('4'))[0]).toContain('25 / 40');
+    expect(await say('tiim')).toHaveLength(2);
+    expect(call).not.toHaveBeenCalled();
+    await say('Ажлаасаа ядарч байна');
+    expect(call.mock.calls[0]?.[1].map((x) => x.text)).toEqual([texts.aiSaysStarted, `${texts.aiSaysResult} ${DEFAULT_CONFIG.phrases.afterResult}`, texts.aiSaysExplained]);
   });
   it('тестийн хариулт ойд, OpenAI руу орохгүй; «Эхлэх» дарвал шинээр', async () => {
     const mem = memory();
     const call = ok();
     await converse({ type: 'payload', payload: 'T|1|33' }, start, mem, 'a', call);
     await converse(text('4'), start, mem, 'a', call);
-    expect(mem.talk('a').turns).toEqual([]);
+    expect(mem.talk('a')).toMatchObject({ turns: [], test: { answers: '333' } });
     await converse(text('Ядраад байна'), start, mem, 'a', call);
     await converse({ type: 'start' }, start, mem, 'a', call);
+    expect(mem.talk('a').test).toBeUndefined();
     expect(mem.talk('a').turns).toEqual([{ role: 'assistant', text: DEFAULT_CONFIG.phrases.greeting }]);
   });
   it('аюулын зурвасыг санахгүй, тусламж өгснөө санана; хоёр зурваст хуваасныг барина', async () => {

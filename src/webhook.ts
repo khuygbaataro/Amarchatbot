@@ -5,7 +5,7 @@ import texts from '../content/bot.json';
 import { openAi } from './ai';
 import type { AiVerdict, FetchLike, Turn } from './ai';
 import { isReset, PAYLOAD, respond } from './flow';
-import type { FlowDeps, Input } from './flow';
+import type { FlowDeps, Input, TestState } from './flow';
 import type { OutMessage } from './messages';
 import type { Live } from './liveConfig';
 import { graphSender, parseEvents, validSignature } from './messenger';
@@ -20,6 +20,8 @@ const TALK_MS = 30 * 60_000;
 interface Talk {
   at: number;
   turns: Turn[];
+  /** Тестийн явц: үр дүнг тайлбарлахад л хэрэглэнэ, AI руу явахгүй. */
+  test?: TestState | undefined;
 }
 
 /** Санах ойд, instance тус бүрт (best-effort). Диск, сан руу юу ч бичихгүй. Хэрэглэгчийн ID-г түүхийгээр нь хадгалахгүй. */
@@ -36,7 +38,11 @@ export function memory(now: () => number = Date.now) {
     remember(key: string, ...add: Turn[]): void {
       const old = this.talk(key);
       if (talks.size >= 2000) talks.clear();
-      talks.set(hash(key), { at: now(), turns: [...old.turns, ...add].slice(-TALK_TURNS) });
+      talks.set(hash(key), { ...old, at: now(), turns: [...old.turns, ...add].slice(-TALK_TURNS) });
+    },
+    keepTest(key: string, test: TestState): void {
+      if (talks.size >= 2000) talks.clear();
+      talks.set(hash(key), { ...this.talk(key), at: now(), test });
     },
     forget(key: string): void {
       talks.delete(hash(key));
@@ -69,7 +75,7 @@ type Call = (text: string, history: readonly Turn[]) => Promise<AiVerdict>;
 /** Хариу бэлдэнэ, чөлөөт яриаг түр санана. Webhook, админы туршилт хоёул үүгээр явна. */
 export async function converse(input: Input, d: Pick<FlowDeps, 'config' | 'version'>, mem: ReturnType<typeof memory>, key: string, call: Call | null): Promise<OutMessage[]> {
   if (input.type === 'start' || (input.type === 'payload' && input.payload === 'GET_STARTED') || (input.type === 'text' && isReset(input.text))) mem.forget(key);
-  const { turns } = mem.talk(key);
+  const { turns, test } = mem.talk(key);
   const ai = call
     ? async (text: string): Promise<AiVerdict> => {
         if (!mem.allowAi(key)) return { kind: 'fallback' };
@@ -77,11 +83,20 @@ export async function converse(input: Input, d: Pick<FlowDeps, 'config' | 'versi
         const before = turns.filter((t) => t.role === 'user').at(-1)?.text;
         if (before && detectCrisis(`${before} ${text}`).crisis) return { kind: 'concern' };
         const v = await call(text, turns);
-        if (v.kind === 'reply') mem.remember(key, { role: 'user', text }, { role: 'assistant', text: v.test ? d.config.phrases.testIntro : v.text });
+        // Тест, тайлбар эхлүүлсэн бол AI-ийн үг хэрэглэгчид очоогүй: оронд нь note-ийн өгүүлбэр орно.
+        if (v.kind === 'reply') mem.remember(key, { role: 'user', text }, ...(v.test || (v.explain && test?.answers.length === 10) ? [] : [{ role: 'assistant' as const, text: v.text }]));
         return v;
       }
     : null;
-  const out = await respond(input, { ...d, ai });
+  const out = await respond(input, {
+    ...d,
+    ai,
+    test,
+    note: (next, say) => {
+      mem.keepTest(key, next);
+      if (say && call) mem.remember(key, { role: 'assistant', text: say });
+    },
+  });
   // Мэндчилгээнд юу асуусныг AI мэднэ: «Тест бөглөх үү?» → «тийм».
   if (call && out[0]?.text === d.config.phrases.greeting) mem.remember(key, { role: 'assistant', text: d.config.phrases.greeting });
   // «Хамт ярилцъя»: AI юу асуусныг мэдэж үргэлжлүүлнэ. Оноо, хариулт энд орохгүй.

@@ -20,21 +20,15 @@ const button = (m: OutMessage | undefined, title: string) => {
 };
 const all = (ms: OutMessage[]) => ms.map((m) => m.text).join('\n');
 
-/** Дэлгэц дээрх 1–4 товчоор хариулна; дэмжлэг гарвал үргэлжлүүлнэ. */
+/** Дэлгэц дээрх 1–4 товчоор хариулна. */
 async function run(picks: string, d = deps()) {
-  let out = await tap('CONSENT', d);
+  let out = await tap('START', d);
   const seen: OutMessage[][] = [out];
-  let pauses = 0;
   for (const p of picks) {
     out = await tap(button(out.at(-1), p), d);
     seen.push(out);
-    if (out[0]?.text === texts.support) {
-      pauses += 1;
-      out = await tap(button(out[0], 'Үргэлжлүүлэх'), d);
-      seen.push(out);
-    }
   }
-  return { out, seen, pauses };
+  return { out, seen };
 }
 
 describe('оноо', () => {
@@ -64,48 +58,58 @@ describe('оноо', () => {
 });
 
 describe('тестийн урсгал', () => {
-  it('мэндчилгээ → зөвшөөрөл → 10 асуулт → үр дүн → апп', async () => {
+  it('мэндчилгээ → шууд 1-р асуулт → 10 асуулт → үр дүн; товч зөвхөн 1–4', async () => {
     const hi = await type('Сайн байна уу');
-    expect(hi).toHaveLength(1);
-    expect(all(hi)).not.toMatch(/AI|1800|18-аас/);
-    expect(button(hi[0], 'Тест эхлэх')).toBe('START');
-    const consent = await tap('START');
-    expect(consent).toHaveLength(1);
-    expect(consent[0]?.text).toBe(DEFAULT_CONFIG.phrases.testIntro);
-    expect(button(consent.at(-1), texts.buttons.agree)).toBe('CONSENT');
-    const { out, seen, pauses } = await run('4143114114');
-    expect(pauses).toBe(0);
+    expect(hi).toEqual([{ text: DEFAULT_CONFIG.phrases.greeting }]);
+    const { out, seen } = await run('4143114114');
+    expect(seen).toHaveLength(11);
     ITEMS.forEach((q, i) => {
+      expect(seen[i]).toHaveLength(1);
       const m = seen[i]?.[0];
       expect(m?.text).toContain(`${i + 1}/10`);
       expect(m?.text).toContain(q);
+      expect(m?.text.startsWith(DEFAULT_CONFIG.phrases.testIntro)).toBe(i === 0);
       for (const o of OPTIONS) expect(m?.text).toContain(`${o.shown} – ${o.text}`);
       expect(m?.replies?.map((r) => r.title)).toEqual(['1', '2', '3', '4']);
     });
+    expect(out).toHaveLength(1);
     expect(all(out)).toMatch(/39 \/ 40/);
     expect(all(out)).toContain('онош биш');
-    expect(out).toHaveLength(1);
-    const app = await tap(button(out[0], 'Апп нээх'));
-    const why = await tap(button(out[0], texts.buttons.explain));
-    expect(all(why)).toContain(scoreAnswers('3032003003').text); // сэтгэл зүйчийн тайлбар үг үсгээрээ
-    const urls = app.flatMap((m) => m.buttons ?? []).flatMap((b) => (b.kind === 'url' ? [b.url] : []));
-    expect(urls).toEqual(['https://aiasia.vercel.app/']); // оноо холбоост орохгүй
+    expect(all(out).endsWith(DEFAULT_CONFIG.phrases.afterResult)).toBe(true);
+    expect(out[0]?.replies ?? out[0]?.buttons).toBeUndefined();
   });
-  it('6, 9-р асуултад 4 → шууд зогсож дэмжлэг, үр дүнд апп урихгүй', async () => {
-    const { out, seen, pauses } = await run('4444444444');
-    expect(pauses).toBe(2);
-    expect(seen.filter((s) => s[0]?.text === texts.support).every((s) => s[0]?.text.includes('1800-2000'))).toBe(true);
-    expect(all(out)).toContain('25 / 40');
-    expect(all(out)).toContain('1800-2000');
-    expect(out[0]?.replies?.map((r) => r.title)).toEqual([texts.buttons.explain, texts.buttons.again]);
-    expect((await tap('FINISH')).at(0)?.text).toContain('1800-2000');
+  it('дундаж, өндөр дүнд тест тасалдахгүй, утас гарахгүй; бага дүн + 6, 9-д 4 бол нэг удаа', async () => {
+    const mid = await run('4444444444');
+    expect(mid.seen).toHaveLength(11);
+    expect(all(mid.out)).toContain('25 / 40');
+    expect(mid.seen.map(all).join()).not.toContain('1800');
+    expect(all((await run('1411441441')).out)).toMatch(/1800-2000/);
+    expect(all((await run('1411431431')).out)).not.toContain('1800');
   });
-  it('6-д 3 бол зогсохгүй', async () => expect((await run('4443')).pauses).toBe(0));
+  it('тайлбар: тийм → сэтгэл зүйчийн бичвэр + аппын холбоос, үгүй → зөвхөн апп', async () => {
+    const answers = '3333333333';
+    const d = deps({ test: { answers, asked: true }, ai: async () => ({ kind: 'reply', text: 'Ойлголоо.' }) });
+    for (const t of ['тийм', 'Тэгээрэй', 'za', 'tiim ee', 'тайлбарлаад өгөөч']) {
+      const out = await type(t, d);
+      expect([t, out.length, out[0]?.text]).toEqual([t, 2, scoreAnswers(answers).text]);
+      expect(out[1]?.text).toContain('https://aiasia.vercel.app/\n');
+      expect(JSON.stringify(out)).not.toMatch(/1800|replies|buttons/);
+    }
+    const no = await type('үгүй', d);
+    expect(no).toHaveLength(1);
+    expect(no[0]?.text).toContain(DEFAULT_CONFIG.phrases.appInvite);
+    for (const t of ['тайлбар хэрэггүй ээ, ядарч байна', 'Ажлаасаа ядарсан']) expect((await type(t, d))[0]?.text).toBe('Ойлголоо.');
+    expect(await type('тийм', { ...d, test: { answers, asked: false } })).toEqual([{ text: 'Ойлголоо.' }]);
+    expect(await type('амиа хорлохыг хүсэж байна', d)).toEqual([{ text: texts.crisis }]);
+  });
+  it('товчны оронд тоо бичсэн ч тест үргэлжилнэ', async () => {
+    expect((await type('4', deps({ test: { answers: '33', asked: false } })))[0]?.text).toContain('4/10');
+  });
   it('эвдэрсэн, танихгүй товч → дахин эхлүүлэх', async () => {
     for (const p of ['', 'T|1|9', 'T|2|333', 'T|1|33333333333', 'G|1|', 'F|0|none||', '{"a":1}', 'x'.repeat(5000)]) {
       const [m] = await tap(p);
       expect([p, m?.text]).toEqual([p, texts.expired]);
-      expect(button(m, 'Тест эхлэх')).toBe('START');
+      expect(m?.replies).toBeUndefined();
     }
   });
   it('зураг, стикер, тестийн дундуур бичсэн тоо', async () => {
@@ -135,7 +139,7 @@ describe('чөлөөт яриа, асуумж', () => {
     expect((await type('Ядраад байна', deps({ ai: async () => ({ kind: 'fallback' }) })))[0]?.text).toBe(texts.aiFallback);
     const off = (await type('Ядраад байна'))[0];
     expect(off?.text).toBe(DEFAULT_CONFIG.phrases.notUnderstood);
-    expect(button(off, 'Тест эхлэх')).toBe('START');
+    expect(off?.replies).toBeUndefined();
   });
   it('шинээр эхлэх үг → зөвхөн админы мэндчилгээ', async () => {
     for (const t of ['reset', 'Reset!', 'shineer ehley ee', 'шинээр эхэлье', 'эхнээс нь эхэлье', 'дахин эхлэх', 'mendchilgeegee ywuulaarai', 'mendchilgeegee ywuulaarai ehnees n ehley bi shine hun shu', 'ehnees n ehley']) {
@@ -146,23 +150,23 @@ describe('чөлөөт яриа, асуумж', () => {
   it('тест хүсвэл шууд эхлүүлнэ, татгалзсан, оноо асуусан бол үгүй', async () => {
     const no = deps({ ai: async () => ({ kind: 'reply', text: 'Ойлголоо.' }) });
     for (const t of ['test baina uu', 'test ugmuur baina', 'тест өгмөөр байна', 'Тест бөглөе', 'test ehluuley', 'тест'])
-      expect([t, (await type(t, no))[0]?.text]).toEqual([t, DEFAULT_CONFIG.phrases.testIntro]);
+      expect([t, (await type(t, no))[0]?.text.includes(`1/10`)]).toEqual([t, true]);
     for (const t of ['тест өгөхгүй', 'test ugmuurgui baina', 'тест өгсөн чинь оноо бага гарлаа', 'test ugsun', 'шинээр ажилд ороод ядарч байна', 'маргааш шалгалттай, стресстэй байна'])
       expect([t, (await type(t, no))[0]?.text]).toEqual([t, 'Ойлголоо.']);
-    expect((await type('тийм', deps({ ai: async () => ({ kind: 'reply', text: 'За.', test: true }) })))[0]?.text).toBe(DEFAULT_CONFIG.phrases.testIntro);
+    expect((await type('тийм', deps({ ai: async () => ({ kind: 'reply', text: 'За.', test: true }) })))[0]?.text).toContain('1/10');
   });
-  it('AI аппыг санал болговол товчтой нь; чатад OpenAI-ийн тухай бичихгүй', async () => {
+  it('AI аппыг санал болговол холбоос нь текстэд; чатад OpenAI-ийн тухай бичихгүй', async () => {
     const reply = (app: boolean) => deps({ ai: async () => ({ kind: 'reply', text: 'Ойлголоо.', app }) });
-    expect(await type('Ядраад байна', reply(true))).toMatchObject([{ text: 'Ойлголоо.', buttons: [{ kind: 'url' }] }]);
+    expect(await type('Ядраад байна', reply(true))).toEqual([{ text: 'Ойлголоо.\n\nhttps://aiasia.vercel.app/' }]);
     expect(await type('Ядраад байна', reply(false))).toEqual([{ text: 'Ойлголоо.' }]);
     expect(JSON.stringify(texts)).not.toMatch(/openai/i);
   });
   it('асуумж: салаалах, холбоос, шинэчлэгдсэн хувилбар', async () => {
-    const d = deps({ config: { ...DEFAULT_CONFIG, forms: [form()] }, version: 3 });
-    const first = await tap(button((await type('юу байна', d))[0], 'Нойр'), d);
+    const d = deps({ config: { ...DEFAULT_CONFIG, forms: [{ ...form(), place: 'both' }] }, version: 3 });
+    const first = await tap(button((await type('сайн уу', d))[0], 'Нойр'), d);
     expect((await tap(button(first[0], 'Сайн'), d))[0]?.text).toBe('Сайхан байна.');
     const second = await tap(button(first[0], 'Муу'), d);
-    expect((await tap(button(second[0], 'Утас'), d))[0]?.buttons?.[0]).toMatchObject({ kind: 'url' });
+    expect((await tap(button(second[0], 'Утас'), d))[0]?.text).toContain('https://');
     expect((await tap(button(second[0], 'Бодол'), d))[0]?.text).toBe(texts.formEnd);
     expect((await tap(button(first[0], 'Муу'), { ...d, version: 4 }))[0]?.text).toBe(texts.expired);
     const { out } = await run('4143114114', d);
