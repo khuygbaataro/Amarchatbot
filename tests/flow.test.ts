@@ -137,6 +137,20 @@ describe('чөлөөт яриа, асуумж', () => {
     expect(off?.text).toBe(DEFAULT_CONFIG.phrases.notUnderstood);
     expect(button(off, 'Тест эхлэх')).toBe('START');
   });
+  it('шинээр эхлэх үг → зөвхөн админы мэндчилгээ', async () => {
+    for (const t of ['reset', 'Reset!', 'shineer ehley ee', 'шинээр эхэлье', 'эхнээс нь эхэлье', 'дахин эхлэх', 'mendchilgeegee ywuulaarai', 'mendchilgeegee ywuulaarai ehnees n ehley bi shine hun shu', 'ehnees n ehley']) {
+      const out = await type(t);
+      expect([t, out.map((m) => m.text)]).toEqual([t, [DEFAULT_CONFIG.phrases.greeting]]);
+    }
+  });
+  it('тест хүсвэл шууд эхлүүлнэ, татгалзсан, оноо асуусан бол үгүй', async () => {
+    const no = deps({ ai: async () => ({ kind: 'reply', text: 'Ойлголоо.' }) });
+    for (const t of ['test baina uu', 'test ugmuur baina', 'тест өгмөөр байна', 'Тест бөглөе', 'test ehluuley', 'тест'])
+      expect([t, (await type(t, no))[0]?.text]).toEqual([t, DEFAULT_CONFIG.phrases.testIntro]);
+    for (const t of ['тест өгөхгүй', 'test ugmuurgui baina', 'тест өгсөн чинь оноо бага гарлаа', 'test ugsun', 'шинээр ажилд ороод ядарч байна', 'маргааш шалгалттай, стресстэй байна'])
+      expect([t, (await type(t, no))[0]?.text]).toEqual([t, 'Ойлголоо.']);
+    expect((await type('тийм', deps({ ai: async () => ({ kind: 'reply', text: 'За.', test: true }) })))[0]?.text).toBe(DEFAULT_CONFIG.phrases.testIntro);
+  });
   it('AI аппыг санал болговол товчтой нь; чатад OpenAI-ийн тухай бичихгүй', async () => {
     const reply = (app: boolean) => deps({ ai: async () => ({ kind: 'reply', text: 'Ойлголоо.', app }) });
     expect(await type('Ядраад байна', reply(true))).toMatchObject([{ text: 'Ойлголоо.', buttons: [{ kind: 'url' }] }]);

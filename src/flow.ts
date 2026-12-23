@@ -65,7 +65,7 @@ function menu(d: FlowDeps, text: string): OutMessage {
 function greeting(d: FlowDeps): OutMessage[] {
   const extra = d.config.links.find((l) => l.id !== APP_LINK_ID && l.place === 'start');
   const replies = [startReply, ...formReplies(d, 'start')];
-  const text = `${d.config.phrases.greeting}\n${d.ai ? texts.opening : texts.openingNoAi}`;
+  const text = d.config.phrases.greeting; // яг админы бичсэнээр
   return extra ? [{ text }, { text: extra.name, buttons: [url(extra)], replies }] : [{ text, replies }];
 }
 
@@ -176,7 +176,18 @@ function onPayload(d: FlowDeps, payload: string): OutMessage[] {
 }
 
 const GREETING = /^(сайн уу|сайн байна уу|сайн бн уу|амар байна уу|сн уу|sain uu|sain baina uu|sain bn uu|amar baina uu|sn uu|hi|hello|start|эхлэх|ehleh)[\s!?.🙂👋]*$/iu;
-const START_TEST = /^(тест( эхлэх| өгье| өгөх| бөглөх| бөглье)?|test( ehleh| ugyu| uguh)?)[\s!?.]*$/iu;
+/** Яриаг шинээр эхлүүлэх: түр ойг арилгаад мэндчилгээнээс эхэлнэ. */
+const RESET = /^(reset|restart|clear|рестарт|ресет|шинээр( эхэл\p{L}*| эхл\p{L}*)?|дахин эхл?э?л\p{L}*|эхнээс( нь)?( эхэл\p{L}*| эхл\p{L}*)?|(shineer|shineeer|dahin|ehnees( n| ni)?)( e+h\p{L}*)|shineer|ehnees( n| ni)?|мэндчилгээ\p{L}*( \p{L}+)?|mendchilgee\p{L}*( \p{L}+)?)( ee| ээ| дээ| даа| шүү)?[\s!?.🙂]*$/iu;
+const ASK_GREETING = /^(мэндчилгээ|mendchilgee)\p{L}*\s.*(явуул|эхл|эхэл|y[aw]*v?uul|ehl|ehel)/iu;
+export const isReset = (text: string): boolean => {
+  const t = text.trim();
+  return RESET.test(t) || (t.length <= 80 && ASK_GREETING.test(t));
+};
+/** Тест өгөх хүсэлт, тестийн талаар асуусан богино зурвас. Бусдыг AI ялгаж «test» гэж тэмдэглэнэ. */
+const TEST_ONLY = /^(тест|test)[\s!?.]*$/iu;
+const TEST_WISH = /(^|\s)(тест|test)\p{L}*\s+(\p{L}+\s+)?(өг|эхл|эхэл|бөгл|хий|байна уу|байгаа юу|бий юу|бн уу|ug|uy|og|ehl|ehel|bogl|bugl|hii|hiy|baina uu|baigaa yu|bii yu|bn uu)/iu;
+const TEST_NOT = /гүй|битгий|болих|болье|өгсөн|өгчих|хийсэн|хийчих|бөглөсөн|оноо|дүн|gui(?!\p{L})|gu(?!\p{L})|gvi|bitgii|bolih|boliy|ugsun|ogson|ugchih|hiisen|hiichih|onoo|dun(?!\p{L})/iu;
+const wantsTest = (t: string): boolean => TEST_ONLY.test(t) || (t.length <= 60 && TEST_WISH.test(t) && !TEST_NOT.test(t));
 
 /** Товчтой зурвасын Messenger-ийн хязгаар. */
 const BUTTON_TEXT = 640;
@@ -186,13 +197,14 @@ async function onText(d: FlowDeps, raw: string): Promise<OutMessage[]> {
   // Юунаас ч өмнө. Илэрвэл AI дуудахгүй, тест, апп санал болгохгүй.
   if (detectCrisis(text).crisis) return [{ text: texts.crisis }];
   if (!text) return [menu(d, d.config.phrases.notUnderstood)];
-  if (GREETING.test(text)) return greeting(d);
-  if (START_TEST.test(text)) return consent(d);
+  if (GREETING.test(text) || isReset(text)) return greeting(d);
+  if (wantsTest(text)) return consent(d);
   if (/^[1-4]$/.test(text)) return [{ text: texts.typedAnswer, replies: [startReply] }];
   if (!d.ai) return [menu(d, d.config.phrases.notUnderstood)];
   const v = await d.ai(text.slice(0, 1000));
   if (v.kind === 'concern') return [{ text: texts.crisis }];
   if (v.kind === 'fallback') return [menu(d, texts.aiFallback)];
+  if (v.test) return consent(d);
   return [v.app && v.text.length <= BUTTON_TEXT ? { text: v.text, buttons: [url(appLink(d.config))] } : { text: v.text }];
 }
 

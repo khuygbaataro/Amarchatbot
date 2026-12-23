@@ -3,7 +3,7 @@
 import { detectCrisis } from '../source/crisis';
 import type { BotConfig } from './config';
 
-export type AiVerdict = { kind: 'reply'; text: string; app?: boolean } | { kind: 'concern' } | { kind: 'fallback' };
+export type AiVerdict = { kind: 'reply'; text: string; app?: boolean; test?: boolean } | { kind: 'concern' } | { kind: 'fallback' };
 /** Энэ ярианы өмнөх зурвасууд. Зөвхөн чөлөөт яриа: тест, асуумжийн хариулт энд орохгүй. */
 export interface Turn {
   role: 'user' | 'assistant';
@@ -74,8 +74,10 @@ const LOCKED = [
   '- Түгээмэл, аюулгүй арга нэгийг "хүсвэл" гэж санал болгож болно (алхах, бодлоо бичих, амрах завсар, итгэдэг хүнтэйгээ ярих).',
   '- Чи зөвхөн энэ ярианы сүүлийн хэсгийг хардаг. Дутуу ойлгогдвол тааж хариулахгүй, дэлгэрүүлж бичихийг хүс.',
   '- Чи холбоос, утасны дугаар бичихгүй, тестийн асуулт асуухгүй. Тестийн оноо чамд харагдахгүй: асуувал шударгаар хэлээд, өөрт нь юу санагдсаныг асуу. Оноо тайлбарлахгүй.',
+  '- Энэ чатад 10 асуулттай өөрийн үнэлэмжийн тест БИЙ, систем өөрөө эхлүүлнэ. Хэрэглэгч тест өгөхийг хүсвэл, тест байгаа эсэхийг асуувал, эсвэл тест санал болгоход зөвшөөрвөл ("тийм", "за", "tiim", "za") "test" = true. "Тест эхлүүлж чадахгүй" гэж хэзээ ч бүү хэл. Бусад үед false.',
+  '- Хэрэглэгч юу ярихаа мэдэхгүй байвал "юуны талаар ярилцмаар байна" гэж дахин бүү асуу: өнөөдөр хэр байгааг нь эсвэл нойр, ажил, харилцааны аль нэгийг нь нэрлэж асуу.',
   '- "app": хэд хэдэн зурвас солилцсоны дараа, дасгал хийх эсвэл мэдрэмжээ тэмдэглэх нь яг тохирох үед true болгож, "Амар" апп юугаар нь тус болохыг нэг өгүүлбэрээр хэл. Систем товчийг нь тавина. Нэг ярианд нэг л удаа, хүнд зүйл дөнгөж ярьж эхэлсэн үед биш. Бусад үед false.',
-  '- "Амар" аппын тухай: үнэгүй, мэдрэмж тэмдэглэх, 1–2 минутын дасгал, өөрийгөө шалгах тест бий. Үүнээс өөр зүйл амлахгүй. Ятгахгүй, яаруулахгүй.',
+  '- "Амар" аппын тухай: үнэгүй, мэдрэмж тэмдэглэх, 1–2 минутын дасгал, өөр тестүүд бий. Үүнээс өөр зүйл амлахгүй. Ятгахгүй, яаруулахгүй.',
 ].join('\n');
 
 const RULES = [
@@ -107,8 +109,8 @@ export function instructions(c: BotConfig): string {
 
 const SCHEMA = {
   type: 'object',
-  properties: { reply: { type: 'string' }, app: { type: 'boolean' }, concern: { type: 'boolean' } },
-  required: ['reply', 'app', 'concern'],
+  properties: { reply: { type: 'string' }, app: { type: 'boolean' }, test: { type: 'boolean' }, concern: { type: 'boolean' } },
+  required: ['reply', 'app', 'test', 'concern'],
   additionalProperties: false,
 };
 
@@ -149,7 +151,7 @@ export function readResponse(body: unknown): AiVerdict {
   if (typeof v.reply !== 'string' || v.concern !== false) return { kind: 'fallback' };
   if (detectCrisis(v.reply).crisis) return { kind: 'concern' };
   const text = safeReply(v.reply);
-  return text ? { kind: 'reply', text, app: v.app === true } : { kind: 'fallback' };
+  return text ? { kind: 'reply', text, app: v.app === true, test: v.test === true } : { kind: 'fallback' };
 }
 
 export function openAi(apiKey: string, model: string, c: BotConfig, doFetch: FetchLike = (u, i) => fetch(u, i)) {

@@ -4,7 +4,7 @@ import { detectCrisis } from '../source/crisis';
 import texts from '../content/bot.json';
 import { openAi } from './ai';
 import type { AiVerdict, FetchLike, Turn } from './ai';
-import { PAYLOAD, respond } from './flow';
+import { isReset, PAYLOAD, respond } from './flow';
 import type { FlowDeps, Input } from './flow';
 import type { OutMessage } from './messages';
 import type { Live } from './liveConfig';
@@ -68,7 +68,7 @@ type Call = (text: string, history: readonly Turn[]) => Promise<AiVerdict>;
 
 /** Хариу бэлдэнэ, чөлөөт яриаг түр санана. Webhook, админы туршилт хоёул үүгээр явна. */
 export async function converse(input: Input, d: Pick<FlowDeps, 'config' | 'version'>, mem: ReturnType<typeof memory>, key: string, call: Call | null): Promise<OutMessage[]> {
-  if (input.type === 'start') mem.forget(key);
+  if (input.type === 'start' || (input.type === 'payload' && input.payload === 'GET_STARTED') || (input.type === 'text' && isReset(input.text))) mem.forget(key);
   const { turns } = mem.talk(key);
   const ai = call
     ? async (text: string): Promise<AiVerdict> => {
@@ -77,11 +77,13 @@ export async function converse(input: Input, d: Pick<FlowDeps, 'config' | 'versi
         const before = turns.filter((t) => t.role === 'user').at(-1)?.text;
         if (before && detectCrisis(`${before} ${text}`).crisis) return { kind: 'concern' };
         const v = await call(text, turns);
-        if (v.kind === 'reply') mem.remember(key, { role: 'user', text }, { role: 'assistant', text: v.text });
+        if (v.kind === 'reply') mem.remember(key, { role: 'user', text }, { role: 'assistant', text: v.test ? d.config.phrases.testIntro : v.text });
         return v;
       }
     : null;
   const out = await respond(input, { ...d, ai });
+  // Мэндчилгээнд юу асуусныг AI мэднэ: «Тест бөглөх үү?» → «тийм».
+  if (call && out[0]?.text === d.config.phrases.greeting) mem.remember(key, { role: 'assistant', text: d.config.phrases.greeting });
   // «Хамт ярилцъя»: AI юу асуусныг мэдэж үргэлжлүүлнэ. Оноо, хариулт энд орохгүй.
   if (call && input.type === 'payload' && input.payload === PAYLOAD.talk) mem.remember(key, { role: 'assistant', text: texts.talkOpen });
   // Аюулын зурвасыг өөрийг нь санахгүй: зөвхөн тусламжийн утас өгснөө мэдэж, дараа нь болгоомжтой ярина.

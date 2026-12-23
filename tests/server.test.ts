@@ -115,6 +115,14 @@ describe('ярианы түр ой', () => {
     now += 31 * 60_000;
     expect(await say('a', 'Буцаад ирлээ')).toContain('0:');
   });
+  it('reset өмнөх яриаг мартана, мэндчилгээг AI мэднэ', async () => {
+    const mem = memory();
+    const call = ok();
+    await converse(text('Ажлаасаа ядарч байна'), start, mem, 'a', call);
+    await converse(text('reset'), start, mem, 'a', call);
+    await converse(text('тийм'), start, mem, 'a', call);
+    expect(call.mock.calls.at(-1)).toEqual(['тийм', [{ role: 'assistant', text: DEFAULT_CONFIG.phrases.greeting }]]);
+  });
   it('«Хамт ярилцъя» нээлтийг AI мэднэ, оноо, хариулт явахгүй', async () => {
     const mem = memory();
     const call = ok();
@@ -131,7 +139,7 @@ describe('ярианы түр ой', () => {
     expect(mem.talk('a').turns).toEqual([]);
     await converse(text('Ядраад байна'), start, mem, 'a', call);
     await converse({ type: 'start' }, start, mem, 'a', call);
-    expect(mem.talk('a').turns).toEqual([]);
+    expect(mem.talk('a').turns).toEqual([{ role: 'assistant', text: DEFAULT_CONFIG.phrases.greeting }]);
   });
   it('аюулын зурвасыг санахгүй, тусламж өгснөө санана; хоёр зурваст хуваасныг барина', async () => {
     const mem = memory();
