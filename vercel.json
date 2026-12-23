@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "",
+  "outputDirectory": "public",
+  "functions": {
+    "api/webhook.ts": { "maxDuration": 40 },
+    "api/preview.ts": { "maxDuration": 40 }
+  }
+}

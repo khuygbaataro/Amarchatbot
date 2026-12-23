@@ -1,0 +1,25 @@
+{
+  "name": "amar-messenger-bot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "«Амар» Facebook хуудасны Messenger бот",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test",
+    "simulate": "tsx scripts/simulate.ts",
+    "setup:messenger": "tsx scripts/setup-messenger.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@vercel/functions": "^4.0.7"
+  }
+}

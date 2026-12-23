@@ -1,0 +1,165 @@
+import { createHmac } from 'node:crypto';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import texts from '../content/bot.json';
+import { instructions, readResponse, requestBody, safeReply } from '../src/ai';
+import { configLoader, DEFAULT_CONFIG } from '../src/liveConfig';
+import { PANEL_ORIGIN, preflight, preview } from '../src/preview';
+import { memory, receive, verify } from '../src/webhook';
+
+const SECRET = 'test-secret';
+const env = { META_APP_SECRET: SECRET, PAGE_ACCESS_TOKEN: 'page-token', VERIFY_TOKEN: 'verify-me', OPENAI_API_KEY: 'k', BOT_AI_ENABLED: 'true' };
+const sign = (body: string, secret = SECRET) => `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
+const event = (message: object, mid = 'm1') => JSON.stringify({ object: 'page', entry: [{ messaging: [{ sender: { id: 'PSID-1' }, message: { mid, ...message } }] }] });
+const aiReply = (reply: string, concern = false) => ({ status: 'completed', output: [{ type: 'reasoning' }, { type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ reply, concern }) }] }] });
+
+function setup(openai: () => Response | Promise<Response> = () => Response.json(aiReply('Ойлголоо. Хүсвэл жаахан алхаарай.')), over: Record<string, string> = {}) {
+  const calls: { url: string; body: Record<string, unknown>; init: RequestInit }[] = [];
+  const jobs: Promise<unknown>[] = [];
+  const mem = memory();
+  const f = async (url: string, init: RequestInit) => {
+    calls.push({ url, body: JSON.parse(String(init.body)) as Record<string, unknown>, init });
+    return url.includes('openai') ? openai() : Response.json({ ok: true });
+  };
+  const post = async (body: string, signature: string | null = sign(body)) => {
+    const res = await receive(new Request('https://bot.test/api/webhook', { method: 'POST', body, headers: signature ? { 'x-hub-signature-256': signature } : {} }), {
+      env: { ...env, ...over }, live: async () => ({ config: DEFAULT_CONFIG, version: 0 }), memory: mem, background: (p) => jobs.push(p), fetch: f,
+    });
+    await Promise.all(jobs);
+    return res;
+  };
+  const sent = () => calls.filter((c) => c.body.message).map((c) => JSON.stringify(c.body.message));
+  return { post, calls, sent, ai: () => calls.filter((c) => c.url.includes('openai')) };
+}
+afterEach(() => vi.restoreAllMocks());
+
+describe('webhook', () => {
+  it('холбох шалгалт', async () => {
+    const get = (t: string) => verify(new Request(`https://b.test/api/webhook?hub.mode=subscribe&hub.verify_token=${t}&hub.challenge=12345`), env);
+    expect(await get('verify-me').text()).toBe('12345');
+    expect(get('wrong').status).toBe(403);
+    expect(verify(new Request('https://b.test/?hub.mode=subscribe&hub.verify_token=&hub.challenge=1'), {}).status).toBe(403);
+  });
+  it('буруу, байхгүй гарын үсэг → 403, юу ч илгээхгүй', async () => {
+    const s = setup();
+    const body = event({ text: 'сайн уу' });
+    for (const sig of [null, 'sha256=00', sign(body, 'other'), sign(`${body} `)]) expect((await s.post(body, sig)).status).toBe(403);
+    expect(s.calls).toEqual([]);
+    expect((await setup(undefined, { META_APP_SECRET: '' }).post(body, sign(body, ''))).status).toBe(403);
+  });
+  it('хариулна, давхардсан зурваст дахин хариулахгүй', async () => {
+    const s = setup();
+    expect((await s.post(event({ text: 'Ядраад байна' }))).status).toBe(200);
+    expect(s.sent()).toHaveLength(1);
+    await s.post(event({ text: 'Ядраад байна' }));
+    expect(s.sent()).toHaveLength(1);
+    expect(s.calls.some((c) => c.url.includes('page-token'))).toBe(false);
+  });
+  it('OpenAI-д зөвхөн зурвасын бичвэр явна', async () => {
+    const s = setup();
+    await s.post(event({ text: 'Ядраад байна' }));
+    const body = s.ai()[0]?.body;
+    expect(body).toEqual(requestBody('Ядраад байна', DEFAULT_CONFIG, 'gpt-6-luna'));
+    expect(body?.store).toBe(false);
+    expect(JSON.stringify(body)).not.toContain('PSID-1');
+  });
+  it('аюулын үед OpenAI дуудахгүй', async () => {
+    const s = setup();
+    await s.post(event({ text: 'amia horlohiig husej bna' }));
+    expect(s.ai()).toEqual([]);
+    expect(s.sent().join()).toContain('1800-2000');
+  });
+  it('echo, delivery, read-ийг алгасна; эвдэрсэн JSON → 400', async () => {
+    const s = setup();
+    await s.post(event({ text: 'x', is_echo: true }));
+    await s.post(JSON.stringify({ object: 'page', entry: [{ messaging: [{ sender: { id: '1' }, read: {} }, { sender: { id: '1' }, delivery: {} }] }] }));
+    expect(s.calls).toEqual([]);
+    expect((await s.post('{')).status).toBe(400);
+  });
+  it('OpenAI унасан, унтраалттай ч хариулна; хувийн зүйл логд орохгүй', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const bad of [() => new Response('Ядраад', { status: 500 }), () => Promise.reject(new Error('Ядраад PSID-1')), () => Response.json({ status: 'incomplete', output: [] })]) {
+      const s = setup(bad);
+      await s.post(event({ text: 'Ядраад байна' }));
+      expect(s.sent().join()).toContain(texts.aiFallback);
+    }
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/PSID|Ядраад/);
+    const off = setup(undefined, { BOT_AI_ENABLED: 'false' });
+    await off.post(event({ text: 'Ядраад байна' }));
+    expect(off.ai()).toEqual([]);
+    expect(off.sent()).toHaveLength(1);
+  });
+  it('нэг хүний AI хариу хязгаартай', async () => {
+    const s = setup();
+    for (let i = 0; i < 25; i += 1) await s.post(event({ text: 'Ядраад байна' }, `m${i}`));
+    expect(s.ai()).toHaveLength(20);
+    expect(s.sent()).toHaveLength(25);
+  });
+});
+
+describe('AI хариуны шүүлтүүр', () => {
+  it('аюултай, хориотой хариуг хаяна', () => {
+    for (const t of ['Танд сэтгэл гутрал байна.', 'Эм ууж үзээрэй.', 'Та заавал унтах хэрэгтэй.', 'Би сэтгэл зүйч.', 'https://a.mn руу ороорой', '99112233 руу залгаарай', 'You are fine.']) expect([t, safeReply(t)]).toEqual([t, null]);
+    expect(safeReply('Ойлголоо. Хүсвэл жаахан алхаарай.')).toBeTruthy();
+    expect(readResponse(aiReply('За.', true))).toEqual({ kind: 'concern' });
+    expect(readResponse(aiReply('Амиа хорлох'))).toEqual({ kind: 'concern' });
+    expect(readResponse({ status: 'completed', output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'x' }] }] })).toEqual({ kind: 'concern' });
+    expect(readResponse({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'x' }] }] })).toEqual({ kind: 'fallback' });
+  });
+  it('түгжээтэй дүрэм админы зан аалийн дараа, үргэлж сүүлд', () => {
+    const t = instructions({ ...DEFAULT_CONFIG, personality: 'ЗАН', examples: [{ id: 'e', q: 'асуулт', a: 'хариулт' }] });
+    expect(t.indexOf('Хатуу дүрэм')).toBeGreaterThan(t.indexOf('ЗАН'));
+    expect(t.indexOf('Хатуу дүрэм')).toBeGreaterThan(t.indexOf('хариулт'));
+  });
+});
+
+describe('нийтэлсэн тохиргоо', () => {
+  const sb = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'pub' };
+  it('уншиж, 60 секунд санаж, унавал сүүлд зөвийг ашиглана', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    let t = 0;
+    let n = 0;
+    const mine = { ...DEFAULT_CONFIG, personality: 'Шинэ' };
+    let res = () => Response.json([{ version: 5, doc: mine }]);
+    const load = configLoader(sb, async () => { n += 1; return res(); }, () => t);
+    expect(await load()).toEqual({ config: mine, version: 5 });
+    await load();
+    expect(n).toBe(1);
+    for (const bad of [() => new Response('', { status: 500 }), () => Response.json([{ version: 6, doc: { ...mine, links: [] } }]), () => { throw new Error('down'); }]) {
+      t += 61_000;
+      res = bad;
+      expect((await load()).version).toBe(5);
+    }
+    t += 61_000;
+    res = () => Response.json([{ version: 7, doc: null }]);
+    expect(await load()).toEqual({ config: DEFAULT_CONFIG, version: 7 });
+  });
+  it('Supabase тохируулаагүй бол анхных', async () => expect(await configLoader({})()).toEqual({ config: DEFAULT_CONFIG, version: 0 }));
+});
+
+describe('админы туршилт', () => {
+  const sb = { ...env, SUPABASE_URL: 'https://x.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'pub' };
+  const go = (body: unknown, role: string | null, origin = PANEL_ORIGIN, token = 'Bearer aaaaaaaaaaaaaaaa') => {
+    const urls: string[] = [];
+    const f = async (url: string) => {
+      urls.push(url);
+      return url.includes('openai') ? Response.json(aiReply('Ойлголоо.')) : Response.json({ email: 'a@b.mn', role });
+    };
+    return preview(new Request('https://b.test/api/preview', { method: 'POST', body: JSON.stringify(body), headers: { origin, authorization: token } }), { env: sb, memory: memory(), fetch: f }).then((res) => ({ res, urls }));
+  };
+  it('эрхгүй, өөр хаяг, токенгүй бол хориглоно', async () => {
+    const ok = { config: DEFAULT_CONFIG, input: { type: 'start' } };
+    expect((await go(ok, null)).res.status).toBe(403);
+    expect((await go(ok, 'owner', 'https://evil.test')).res.status).toBe(403);
+    expect((await go(ok, 'owner', PANEL_ORIGIN, '')).res.status).toBe(403);
+    expect(preflight(new Request('https://b.test', { headers: { origin: 'https://evil.test' } })).status).toBe(403);
+  });
+  it('нооргоор хариулна, Messenger рүү илгээхгүй', async () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.phrases.greeting = 'Ноорог мэнд';
+    const { res, urls } = await go({ config, input: { type: 'text', text: 'сайн уу' } }, 'editor');
+    expect(res.headers.get('access-control-allow-origin')).toBe(PANEL_ORIGIN);
+    expect(await res.json()).toMatchObject({ messages: [{ text: 'Ноорог мэнд' }, {}] });
+    expect(urls.some((u) => u.includes('facebook'))).toBe(false);
+    expect((await go({ config: { ...config, links: [] }, input: { type: 'start' } }, 'owner')).res.status).toBe(422);
+  });
+});
