@@ -126,7 +126,7 @@ describe('аюулын дохио', () => {
 
 describe('чөлөөт яриа, асуумж', () => {
   it('AI-гийн хариу, алдаа, унтраалга', async () => {
-    expect((await type('Ядраад байна', deps({ ai: async () => ({ kind: 'reply', text: 'Ойлголоо.' }) })))[0]?.text).toBe('Ойлголоо.');
+    expect((await type('Ядраад байна', deps({ ai: async () => ({ kind: 'reply', text: 'Ойлголоо.' }) })))[0]?.text).toBe(`Ойлголоо.\n\n${texts.aiNote}`);
     expect((await type('Ядраад байна', deps({ ai: async () => ({ kind: 'fallback' }) })))[0]?.text).toBe(texts.aiFallback);
     const off = (await type('Ядраад байна'))[0];
     expect(off?.text).toBe(DEFAULT_CONFIG.phrases.notUnderstood);

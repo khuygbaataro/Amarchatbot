@@ -20,6 +20,8 @@ export interface FlowDeps {
   version: number;
   /** null = AI унтраалттай. */
   ai: ((text: string) => Promise<AiVerdict>) | null;
+  /** Энэ ярианд AI хэдэн удаа хариулсан. Эхнийх дээр AI гэдгээ хэлнэ, товчийг хааяа л харуулна. */
+  turn?: number;
 }
 
 export const PAYLOAD = {
@@ -176,6 +178,9 @@ function onPayload(d: FlowDeps, payload: string): OutMessage[] {
 const GREETING = /^(сайн уу|сайн байна уу|сайн бн уу|амар байна уу|сн уу|sain uu|sain baina uu|sain bn uu|amar baina uu|sn uu|hi|hello|start|эхлэх|ehleh)[\s!?.🙂👋]*$/iu;
 const START_TEST = /^(тест( эхлэх| өгье| өгөх| бөглөх| бөглье)?|test( ehleh| ugyu| uguh)?)[\s!?.]*$/iu;
 
+/** Яриа тасалдуулахгүйн тулд товчийг хариу бүрд биш. Доод цэсэнд үргэлж бий. */
+const MENU_EVERY = 4;
+
 async function onText(d: FlowDeps, raw: string): Promise<OutMessage[]> {
   const text = raw.trim();
   // Юунаас ч өмнө. Илэрвэл AI дуудахгүй, тест, апп санал болгохгүй.
@@ -187,7 +192,10 @@ async function onText(d: FlowDeps, raw: string): Promise<OutMessage[]> {
   if (!d.ai) return [menu(d, d.config.phrases.notUnderstood)];
   const v = await d.ai(text.slice(0, 1000));
   if (v.kind === 'concern') return [{ text: texts.crisis }];
-  return [menu(d, v.kind === 'reply' ? v.text : texts.aiFallback)];
+  if (v.kind === 'fallback') return [menu(d, texts.aiFallback)];
+  const turn = d.turn ?? 0;
+  if (turn === 0) return [menu(d, `${v.text}\n\n${texts.aiNote}`)];
+  return [turn % MENU_EVERY === 0 ? menu(d, v.text) : { text: v.text }];
 }
 
 export async function respond(input: Input, d: FlowDeps): Promise<OutMessage[]> {

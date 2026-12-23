@@ -4,7 +4,7 @@ import texts from '../content/bot.json';
 import { instructions, readResponse, requestBody, safeReply } from '../src/ai';
 import { configLoader, DEFAULT_CONFIG } from '../src/liveConfig';
 import { PANEL_ORIGIN, preflight, preview } from '../src/preview';
-import { memory, receive, verify } from '../src/webhook';
+import { converse, memory, receive, verify } from '../src/webhook';
 
 const SECRET = 'test-secret';
 const env = { META_APP_SECRET: SECRET, PAGE_ACCESS_TOKEN: 'page-token', VERIFY_TOKEN: 'verify-me', OPENAI_API_KEY: 'k', BOT_AI_ENABLED: 'true' };
@@ -93,6 +93,64 @@ describe('webhook', () => {
     for (let i = 0; i < 25; i += 1) await s.post(event({ text: 'Ядраад байна' }, `m${i}`));
     expect(s.ai()).toHaveLength(20);
     expect(s.sent()).toHaveLength(25);
+  });
+});
+
+describe('ярианы түр ой', () => {
+  const start = { config: DEFAULT_CONFIG, version: 0 };
+  const text = (t: string) => ({ type: 'text' as const, text: t });
+  const ok = () => vi.fn(async (t: string, h: readonly { text: string }[]) => ({ kind: 'reply' as const, text: `${h.length}:${t}` }));
+
+  it('өмнөх яриаг дамжуулна, хүн хооронд холихгүй, 30 минутаас хойш мартана', async () => {
+    let now = 1_000_000;
+    const mem = memory(() => now);
+    const call = ok();
+    const say = async (who: string, t: string) => (await converse(text(t), start, mem, who, call))[0]?.text;
+    expect(await say('a', 'Ядраад байна')).toBe(`0:Ядраад байна\n\n${texts.aiNote}`);
+    expect(await say('a', 'Ажлаасаа болоод')).toBe('2:Ажлаасаа болоод');
+    expect(call.mock.calls[1]?.[1].map((x) => x.text)).toEqual(['Ядраад байна', '0:Ядраад байна']);
+    expect(await say('b', 'Уйдаад байна')).toContain('0:');
+    for (let i = 0; i < 10; i += 1) await say('a', 'За');
+    expect(call.mock.calls.at(-1)?.[1]).toHaveLength(12);
+    now += 31 * 60_000;
+    expect(await say('a', 'Буцаад ирлээ')).toContain('0:');
+  });
+  it('товчийг эхний болон дөрөв дэх хариу бүрд л харуулна', async () => {
+    const mem = memory();
+    const shown: boolean[] = [];
+    for (let i = 0; i < 5; i += 1) shown.push(Boolean((await converse(text('Ядраад байна'), start, mem, 'a', ok()))[0]?.replies));
+    expect(shown).toEqual([true, false, false, false, true]);
+  });
+  it('тестийн хариулт ойд, OpenAI руу орохгүй; «Эхлэх» дарвал шинээр', async () => {
+    const mem = memory();
+    const call = ok();
+    await converse({ type: 'payload', payload: 'T|1|33' }, start, mem, 'a', call);
+    await converse(text('4'), start, mem, 'a', call);
+    expect(mem.talk('a').turns).toEqual([]);
+    await converse(text('Ядраад байна'), start, mem, 'a', call);
+    await converse({ type: 'start' }, start, mem, 'a', call);
+    expect(mem.talk('a').turns).toEqual([]);
+  });
+  it('аюулын зурвасыг санахгүй, тусламж өгснөө санана; хоёр зурваст хуваасныг барина', async () => {
+    const mem = memory();
+    const call = ok();
+    await converse(text('Ядраад байна'), start, mem, 'a', call);
+    expect(await converse(text('Амиа хорлохыг хүсэж байна'), start, mem, 'a', call)).toEqual([{ text: texts.crisis }]);
+    expect(mem.talk('a').turns).toEqual([{ role: 'assistant', text: texts.crisis }]);
+    await converse(text('Би амиа'), start, mem, 'b', call);
+    const n = call.mock.calls.length;
+    expect(await converse(text('хорлохыг хүсэж байна'), start, mem, 'b', call)).toEqual([{ text: texts.crisis }]);
+    expect(call.mock.calls).toHaveLength(n);
+  });
+  it('шүүлтүүр давсангүй бол нэг удаа дахин оролдоно', async () => {
+    let n = 0;
+    const s = setup(() => Response.json(aiReply((n += 1) === 1 ? 'Та заавал амрах ёстой.' : 'Ойлголоо. Хүсвэл жаахан амраарай.')));
+    await s.post(event({ text: 'Ядраад байна' }));
+    expect(s.ai()).toHaveLength(2);
+    expect(s.sent().join()).toContain('жаахан амраарай');
+  });
+  it('анхны жишээнүүд өөрсдөө шүүлтүүрийг давна', () => {
+    for (const x of DEFAULT_CONFIG.examples) expect(safeReply(x.a)).toBe(x.a);
   });
 });
 

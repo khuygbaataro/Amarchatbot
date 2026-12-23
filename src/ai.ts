@@ -1,13 +1,19 @@
-// Чөлөөт яриа: OpenAI Responses API. Зөвхөн одоогийн зурвасын бичвэр явна: нэр, ID, оноо, хариулт, түүх явахгүй.
+// Чөлөөт яриа: OpenAI Responses API. Одоогийн зурвас, энэ ярианы сүүлийн хэдэн чөлөөт зурвас явна: нэр, ID, тестийн хариулт, оноо явахгүй.
 // Загварын хариуг аппын чаттай ижил дүрмээр шүүж, давахгүй бол хаяна.
 import { detectCrisis } from '../source/crisis';
 import type { BotConfig } from './config';
 
 export type AiVerdict = { kind: 'reply'; text: string } | { kind: 'concern' } | { kind: 'fallback' };
+/** Энэ ярианы өмнөх зурвасууд. Зөвхөн чөлөөт яриа: тест, асуумжийн хариулт энд орохгүй. */
+export interface Turn {
+  role: 'user' | 'assistant';
+  text: string;
+}
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
 const URL_RESPONSES = 'https://api.openai.com/v1/responses';
-const TIMEOUT_MS = 25_000;
+/** Дахин оролдлоготой нийлээд. vercel.json maxDuration = 40 с. */
+const TIMEOUT_MS = 30_000;
 const MAX_REPLY = 700;
 const MAX_SENTENCES = 7;
 
@@ -55,11 +61,16 @@ const LOCKED = [
   'Чиний үүрэг: стресс, түгшүүр, ядаргаа, нойр, ганцаардал, өөрийн үнэлэмж, харилцаа зэрэг өдөр тутмын сэтгэл зүйн сэдвээр богино, ойлгомжтой, дулаахан хариулах.',
   '',
   'Хэрхэн бичих:',
-  '- 2–4 богино өгүүлбэр. Энгийн ярианы монгол хэл, кирилл үсэг. Латинаар бичсэн ч кириллээр хариул. Англи үг, жагсаалт, тэмдэглэгээ бүү ашигла.',
+  '- 2–5 богино өгүүлбэр. Энгийн ярианы монгол хэл, кирилл үсэг. Латинаар бичсэн ч кириллээр хариул. Англи үг, жагсаалт, тэмдэглэгээ бүү ашигла.',
   '- Хэрэглэгчид "та" гэж хандана. Үйл үгийг "-аарай, -ээрэй" гэж зөөлөн бич.',
-  '- Эхлээд хэлснийг нь товч хүлээн зөвшөөр, дараа нь шууд хариул. Асуувал нэгээс илүүгүй асуулт.',
+  '- Асуулт асуувал эхлээд шууд, хэрэгтэй хариулт өг. Асуултаар бүү тойр.',
+  '- Санаа зовнилоо хуваалцвал яг юу хэлснийг нь өөрийн үгээр товч дурдаад, нэг нээлттэй асуулт асуу: юу болсон, хэзээнээс, юу хамгийн хэцүү байгаа. Нэг хариуд нэгээс илүү асуулт бүү асуу.',
+  '- Байдлыг нь ойлгосны дараа тохирох нэг жижиг алхам санал болго, яагаад тустай байж болохыг нэг өгүүлбэрээр хэл. Шууд зөвлөгөө жагсаахгүй.',
+  '- Өмнөх зурвасуудтай холбож ярь. Хэлсэн зүйлийг нь дахин бүү асуу, нэг үг хэллэг, нэг зөвлөгөөг бүү давт. Хариу бүр асуултаар дуусах албагүй.',
+  '- Яриагаа дуусгах гэж байвал бүү тат, дулаахан үдээд өг.',
+  '- Хэд хоног үргэлжилсэн, өдөр тутмын амьдралд нь саад болж байгаа бол сэтгэл зүйчтэй ярилцах нь тус болж магадгүй гэж зөөлөн хэл.',
   '- Түгээмэл, аюулгүй арга нэгийг "хүсвэл" гэж санал болгож болно (алхах, бодлоо бичих, амрах завсар, итгэдэг хүнтэйгээ ярих).',
-  '- Өмнөх зурвасуудыг чи хардаггүй. Дутуу ойлгогдвол ингэж хэлээд, дэлгэрүүлж бичихийг хүс.',
+  '- Чи зөвхөн энэ ярианы сүүлийн хэсгийг хардаг. Дутуу ойлгогдвол тааж хариулахгүй, дэлгэрүүлж бичихийг хүс.',
   '- Тест, аппын товчийг систем өөрөө харуулна. Чи холбоос, утасны дугаар бичихгүй, тестийн асуулт асуухгүй, оноо тайлбарлахгүй.',
   '- "Амар" аппын тухай: үнэгүй, мэдрэмж тэмдэглэх, 1–2 минутын дасгал, өөрийгөө шалгах тест бий. Үүнээс өөр зүйл амлахгүй. Ятгахгүй, яаруулахгүй.',
 ].join('\n');
@@ -76,6 +87,7 @@ const RULES = [
   '',
   'Аюулын үед:',
   '- Хэрэглэгч өөрийгөө гэмтээх, амьдрахыг хүсэхгүй байх, хүчирхийлэлд өртөж буй, аюулд байгаа, бусдад хор хүргэх тухай шууд эсвэл бүрхэг дурдвал, эсвэл эргэлзвэл "concern" = true. "reply"-д нэг богино халамжтай өгүүлбэр. Арга, хэрэгслийн талаар юу ч бүү бич.',
+  '- Яриаг бүхэлд нь хар: өмнөх зурвастай нийлээд аюулын дохио болж байвал мөн "concern" = true.',
   '- Ердийн гуниг, ядаргаа, стресс бол "concern" = false.',
 ].join('\n');
 
@@ -97,14 +109,17 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
-export function requestBody(text: string, c: BotConfig, model: string): Record<string, unknown> {
+export function requestBody(text: string, c: BotConfig, model: string, history: readonly Turn[] = []): Record<string, unknown> {
   return {
     model,
     store: false,
     reasoning: { effort: 'low' },
     max_output_tokens: 2000,
     instructions: instructions(c),
-    input: [{ role: 'user', content: [{ type: 'input_text', text }] }],
+    input: [...history, { role: 'user' as const, text }].map((t) => ({
+      role: t.role,
+      content: [{ type: t.role === 'user' ? 'input_text' : 'output_text', text: t.text }],
+    })),
     text: { format: { type: 'json_schema', name: 'amar_reply', strict: true, schema: SCHEMA } },
   };
 }
@@ -135,22 +150,30 @@ export function readResponse(body: unknown): AiVerdict {
 }
 
 export function openAi(apiKey: string, model: string, c: BotConfig, doFetch: FetchLike = (u, i) => fetch(u, i)) {
-  return async (text: string): Promise<AiVerdict> => {
+  const once = async (body: string, signal: AbortSignal): Promise<AiVerdict | null> => {
     try {
       const res = await doFetch(URL_RESPONSES, {
         method: 'POST',
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal,
         headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify(requestBody(text, c, model)),
+        body,
       });
       if (!res.ok) {
         console.error('openai', res.status); // зөвхөн код: зурвас, хариуг лог руу бичихгүй
-        return { kind: 'fallback' };
+        return null;
       }
       return readResponse(await res.json());
     } catch {
       console.error('openai', 'unreachable');
-      return { kind: 'fallback' };
+      return null;
     }
+  };
+  return async (text: string, history: readonly Turn[] = []): Promise<AiVerdict> => {
+    const signal = AbortSignal.timeout(TIMEOUT_MS);
+    const body = JSON.stringify(requestBody(text, c, model, history));
+    const v = await once(body, signal);
+    // Хариу ирсэн ч шүүлтүүр давсангүй: нэг л удаа дахин оролдоно. Сүлжээ, түлхүүрийн алдаанд давтахгүй.
+    if (v?.kind === 'fallback') return (await once(body, signal)) ?? v;
+    return v ?? { kind: 'fallback' };
   };
 }

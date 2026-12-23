@@ -5,9 +5,9 @@ import { openAi } from './ai';
 import type { FetchLike } from './ai';
 import { validateBotConfig } from './config';
 import type { BotConfig } from './config';
-import { respond } from './flow';
 import type { Input } from './flow';
 import { supabase } from './liveConfig';
+import { converse } from './webhook';
 import type { memory } from './webhook';
 
 type Env = Record<string, string | undefined>;
@@ -85,6 +85,5 @@ export async function preview(request: Request, d: PreviewDeps): Promise<Respons
   const key = d.env.OPENAI_API_KEY?.trim();
   const aiReady = d.env.BOT_AI_ENABLED === 'true' && Boolean(key);
   const call = key && aiReady && config.ai ? openAi(key, d.env.OPENAI_MODEL?.trim() || 'gpt-6-luna', config, d.fetch) : null;
-  const ai = call ? async (t: string) => (d.memory.allowAi(who) ? call(t) : { kind: 'fallback' as const }) : null;
-  return reply(200, { messages: await respond(input, { config, version: PREVIEW_VERSION, ai }), aiReady });
+  return reply(200, { messages: await converse(input, { config, version: PREVIEW_VERSION }, d.memory, who, call), aiReady });
 }

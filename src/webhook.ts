@@ -1,8 +1,12 @@
 // /api/webhook-ийн логик. 200-ыг шууд буцаагаад хариуг ард нь илгээнэ.
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { detectCrisis } from '../source/crisis';
+import texts from '../content/bot.json';
 import { openAi } from './ai';
-import type { FetchLike } from './ai';
+import type { AiVerdict, FetchLike, Turn } from './ai';
 import { respond } from './flow';
+import type { FlowDeps, Input } from './flow';
+import type { OutMessage } from './messages';
 import type { Live } from './liveConfig';
 import { graphSender, parseEvents, validSignature } from './messenger';
 import type { Event, Sender } from './messenger';
@@ -10,11 +14,34 @@ import type { Event, Sender } from './messenger';
 type Env = Record<string, string | undefined>;
 const MAX_BODY = 256 * 1024;
 
-/** Санах ойд, instance тус бүрт (best-effort). Хэрэглэгчийн ID-г түүхийгээр нь хадгалахгүй. */
+/** Ярианы ой: сүүлийн 6 солилцоо, 30 минут. */
+const TALK_TURNS = 12;
+const TALK_MS = 30 * 60_000;
+interface Talk {
+  at: number;
+  count: number;
+  turns: Turn[];
+}
+
+/** Санах ойд, instance тус бүрт (best-effort). Диск, сан руу юу ч бичихгүй. Хэрэглэгчийн ID-г түүхийгээр нь хадгалахгүй. */
 export function memory(now: () => number = Date.now) {
   const seen = new Set<string>();
   const hits = new Map<string, { at: number; n: number }>();
+  const talks = new Map<string, Talk>();
+  const hash = (key: string) => createHash('sha256').update(key).digest('base64');
   return {
+    talk(key: string): Talk {
+      for (const [k, x] of talks) if (now() - x.at > TALK_MS) talks.delete(k);
+      return talks.get(hash(key)) ?? { at: 0, count: 0, turns: [] };
+    },
+    remember(key: string, ...add: Turn[]): void {
+      const old = this.talk(key);
+      if (talks.size >= 2000) talks.clear();
+      talks.set(hash(key), { at: now(), count: old.count + 1, turns: [...old.turns, ...add].slice(-TALK_TURNS) });
+    },
+    forget(key: string): void {
+      talks.delete(hash(key));
+    },
     /** Meta дахин илгээсэн зурвас эсэх. */
     repeated(mid: string | null): boolean {
       if (!mid) return false;
@@ -25,7 +52,7 @@ export function memory(now: () => number = Date.now) {
     },
     /** Нэг хүнд 10 минутад 20 AI хариу. */
     allowAi(key: string): boolean {
-      const k = createHash('sha256').update(key).digest('base64');
+      const k = hash(key);
       const h = hits.get(k);
       if (!h || now() - h.at > 600_000) {
         if (hits.size >= 5000) hits.clear();
@@ -36,6 +63,32 @@ export function memory(now: () => number = Date.now) {
       return h.n <= 20;
     },
   };
+}
+
+type Call = (text: string, history: readonly Turn[]) => Promise<AiVerdict>;
+
+/** Хариу бэлдэнэ, чөлөөт яриаг түр санана. Webhook, админы туршилт хоёул үүгээр явна. */
+export async function converse(input: Input, d: Pick<FlowDeps, 'config' | 'version'>, mem: ReturnType<typeof memory>, key: string, call: Call | null): Promise<OutMessage[]> {
+  if (input.type === 'start') mem.forget(key);
+  const { turns, count } = mem.talk(key);
+  const ai = call
+    ? async (text: string): Promise<AiVerdict> => {
+        if (!mem.allowAi(key)) return { kind: 'fallback' };
+        // Хоёр зурваст хувааж бичсэн аюулын дохиог барина.
+        const before = turns.filter((t) => t.role === 'user').at(-1)?.text;
+        if (before && detectCrisis(`${before} ${text}`).crisis) return { kind: 'concern' };
+        const v = await call(text, turns);
+        if (v.kind === 'reply') mem.remember(key, { role: 'user', text }, { role: 'assistant', text: v.text });
+        return v;
+      }
+    : null;
+  const out = await respond(input, { ...d, ai, turn: count });
+  // Аюулын зурвасыг өөрийг нь санахгүй: зөвхөн тусламжийн утас өгснөө мэдэж, дараа нь болгоомжтой ярина.
+  if (call && out[0]?.text === texts.crisis) {
+    mem.forget(key);
+    mem.remember(key, { role: 'assistant', text: texts.crisis });
+  }
+  return out;
 }
 
 export interface WebhookDeps {
@@ -68,15 +121,14 @@ export async function handleEvent(e: Event, d: WebhookDeps, sender: Sender): Pro
   const key = d.env.OPENAI_API_KEY?.trim();
   const on = d.env.BOT_AI_ENABLED === 'true' && config.ai && Boolean(key);
   const call = key ? openAi(key, d.env.OPENAI_MODEL?.trim() || 'gpt-6-luna', config, d.fetch) : null;
-  const ai =
+  const talk: Call | null =
     on && call
-      ? async (text: string) => {
-          if (!d.memory.allowAi(e.psid)) return { kind: 'fallback' as const };
+      ? async (text, history) => {
           await sender.typing(e.psid);
-          return call(text);
+          return call(text, history);
         }
       : null;
-  for (const m of await respond(e.input, { config, version, ai })) {
+  for (const m of await converse(e.input, { config, version }, d.memory, e.psid, talk)) {
     // Дараалал алдагдахгүй: өмнөх нь очоогүй бол дараагийнхыг илгээхгүй.
     if (!(await sender.send(e.psid, m))) return;
   }
