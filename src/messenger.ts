@@ -1,7 +1,7 @@
 // Meta Messenger: гарын үсэг, event задлах, илгээх.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { FetchLike } from './ai';
-import { isOwnPayload } from './flow';
+import { isOwnPayload, LIKE } from './flow';
 import type { Input } from './flow';
 import type { OutMessage } from './messages';
 
@@ -29,7 +29,12 @@ const fromAd = (v: unknown): { ad?: true } => (isObj(v) && isObj(v.referral) && 
 const tapped = (payload: string, title: string | null, ad: { ad?: true }): Input =>
   title && !isOwnPayload(payload) ? { type: 'text', text: title, ...ad } : { type: 'payload', payload, ...ad };
 
-/** Хэрэглэгчийн зурвас, товч дарсныг л авна. echo, delivery, read, reaction г.м.-ийг алгасна. */
+/** Messenger-ийн like товч (жижиг, дунд, том) sticker хэлбэрээр ирдэг. */
+const LIKE_STICKERS = new Set(['369239263222822', '369239343222814', '369239383222810']);
+const isLikeSticker = (m: Obj): boolean =>
+  [m.sticker_id, ...arr(m.attachments).map((a) => (isObj(a) && isObj(a.payload) ? a.payload.sticker_id : null))].some((id) => LIKE_STICKERS.has(String(id)));
+
+/** Хэрэглэгчийн зурвас, товч дарсныг л авна. echo, delivery, read г.м.-ийг алгасна. */
 export function parseEvents(body: unknown): Event[] {
   if (!isObj(body) || body.object !== 'page') return [];
   const out: Event[] = [];
@@ -43,6 +48,12 @@ export function parseEvents(body: unknown): Event[] {
         if (payload !== null) out.push({ psid, mid: str(e.postback.mid), input: tapped(payload, title, fromAd(e.postback)) });
         continue;
       }
+      const r = e.reaction;
+      if (isObj(r)) {
+        const liked = r.reaction === 'like' || r.reaction === 'love' || LIKE.test(str(r.emoji) ?? '');
+        if (r.action === 'react' && liked) out.push({ psid, mid: str(r.mid) && `r:${str(r.mid)}`, input: { type: 'reaction' } });
+        continue;
+      }
       const m = e.message;
       if (!isObj(m) || m.is_echo === true || m.is_deleted === true) continue;
       const mid = str(m.mid);
@@ -50,6 +61,7 @@ export function parseEvents(body: unknown): Event[] {
       const text = str(m.text);
       if (quick !== null) out.push({ psid, mid, input: tapped(quick, text, fromAd(m)) });
       else if (text !== null) out.push({ psid, mid, input: { type: 'text', text, ...fromAd(m) } });
+      else if (isLikeSticker(m)) out.push({ psid, mid, input: { type: 'text', text: '👍' } });
       else if (arr(m.attachments).length > 0) out.push({ psid, mid, input: { type: 'attachment' } });
     }
   }

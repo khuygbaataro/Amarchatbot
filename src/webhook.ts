@@ -16,6 +16,8 @@ type Env = Record<string, string | undefined>;
 const MAX_BODY = 256 * 1024;
 /** Зарын автомат хариу («Тэгье! …») түрүүлж очихыг хүлээнэ. */
 const AD_REPLY_MS = 2000;
+/** Товчийг хоёр дарсан бол энэ хугацаанд тестийг дахин эхлүүлэхгүй. */
+const RESTART_MS = 30_000;
 
 /** Ярианы ой: сүүлийн 6 солилцоо, 30 минут. */
 const TALK_TURNS = 12;
@@ -25,6 +27,8 @@ interface Talk {
   turns: Turn[];
   /** Тестийн явц: AI руу зөвхөн нийт дүн, түвшин явна, хариултууд явахгүй. */
   test?: TestState | undefined;
+  /** Тест хэзээ эхэлсэн. */
+  started?: number | undefined;
 }
 
 /** Санах ойд, instance тус бүрт (best-effort). Диск, сан руу юу ч бичихгүй. Хэрэглэгчийн ID-г түүхийгээр нь хадгалахгүй. */
@@ -45,7 +49,13 @@ export function memory(now: () => number = Date.now) {
     },
     keepTest(key: string, test: TestState): void {
       if (talks.size >= 2000) talks.clear();
-      talks.set(hash(key), { ...this.talk(key), at: now(), test });
+      const old = this.talk(key);
+      talks.set(hash(key), { ...old, at: now(), test, started: test.answers ? old.started : now() });
+    },
+    /** Тест дөнгөж эхэлсэн, дуусаагүй эсэх. */
+    justStarted(key: string): boolean {
+      const { test, started } = this.talk(key);
+      return started !== undefined && now() - started < RESTART_MS && (test?.answers.length ?? 0) < COUNT;
     },
     forget(key: string): void {
       talks.delete(hash(key));
@@ -103,6 +113,7 @@ export async function converse(input: Input, d: Pick<FlowDeps, 'config' | 'versi
     ...d,
     ai,
     test,
+    justStarted: () => mem.justStarted(key),
     note: (next, say) => {
       if (next) mem.keepTest(key, next);
       if (say && call) mem.remember(key, { role: 'assistant', text: say });

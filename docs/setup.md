@@ -28,7 +28,7 @@
 3. **Messenger → Messenger API Settings → Generate access tokens**: «Амар» хуудсаа холбож, **Generate** → `PAGE_ACCESS_TOKEN`.
 4. Vercel дээр хоёр утгаа оруулаад **Redeploy**.
 5. **Webhooks → Configure**: Callback URL `https://<бот>.vercel.app/api/webhook`, Verify token = таны `VERIFY_TOKEN` → **Verify and save**.
-6. Хуудасны ард **Add subscriptions** → `messages`, `messaging_postbacks` хоёрыг сонгоно.
+6. Хуудасны ард **Add subscriptions** → `messages`, `messaging_postbacks`, `message_reactions` гурвыг сонгоно.
 
 ## 3. «Эхлэх» товч
 Компьютер дээрээ энэ хавтсанд `.env` файл үүсгээд зөвхөн `PAGE_ACCESS_TOKEN=...` гэж бичнэ (git-д орохгүй).

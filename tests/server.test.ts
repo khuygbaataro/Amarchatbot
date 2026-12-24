@@ -119,6 +119,28 @@ describe('Boost-ын зараас ирсэн хүн', () => {
       expect(s.ai()).toEqual([]);
     }
   });
+  it('товчийг хоёр дарсан ч тест нэг л удаа эхэлнэ', async () => {
+    const s = setup();
+    // Хүлээх зуур хоёр дахь нь зэрэг ирсэн.
+    await Promise.all([s.post(event({ text: texts.adQuestion }, 'a')), s.post(event({ text: texts.adQuestion }, 'b'))]);
+    expect(s.sent()).toHaveLength(2);
+    await s.post(event({ text: '2', quick_reply: { payload: 'T|1|1' } }, 'c'));
+    expect(s.sent().at(-1)).toContain('2/10');
+    await s.post(event({ text: texts.adQuestion }, 'd'));
+    expect(s.sent()).toHaveLength(3);
+  });
+  it('30 секундээс хойш, эсвэл шинээр эхлүүлбэл тест дахин эхэлнэ', async () => {
+    let t = 0;
+    const mem = memory(() => t);
+    const say = (text: string) => converse({ type: 'text', text }, { config: DEFAULT_CONFIG, version: 0 }, mem, 'a', null);
+    expect(await say('тест')).toHaveLength(2);
+    t = 29_000;
+    expect(await say('тест')).toEqual([]);
+    await say('reset');
+    expect(await say('тест')).toHaveLength(2);
+    t = 60_000;
+    expect(await say('тест')).toHaveLength(2);
+  });
   it('зарын мэндчилгээнд мэндэлбэл «Амар байна уу» гэж давтахгүй; зараас биш бол хэвээр', async () => {
     const s = setup();
     await s.post(event({ text: 'Амар байна уу', ...ref }));
@@ -143,6 +165,32 @@ describe('Boost-ын зараас ирсэн хүн', () => {
     const s = setup();
     await s.post(event({ text: '2', quick_reply: { payload: 'T|1|1' } }));
     expect(s.sent()[0]).toContain('2/10');
+  });
+});
+
+describe('like = «тийм»', () => {
+  const react = (r: object) => JSON.stringify({ object: 'page', entry: [{ messaging: [{ sender: { id: 'PSID-1' }, reaction: { mid: 'bot-1', action: 'react', ...r } }] }] });
+  const sticker = event({ attachments: [{ type: 'image', payload: { url: 'https://x', sticker_id: 369239263222822 } }] }, 'like');
+  const finish = event({ text: '4', quick_reply: { payload: 'T|1|3033003303' } }, 'done');
+
+  it('үр дүнгийн дараах like товч, эможи, reaction → тайлбар, AI дуудахгүй', async () => {
+    for (const like of [sticker, event({ text: '👍' }, 'x'), event({ text: '👍🏻' }, 'x'), event({ text: '❤️' }, 'x'), event({ text: 'Like' }, 'x'), react({ reaction: 'like', emoji: '👍' }), react({ reaction: 'other', emoji: '👍🏽' }), react({ reaction: 'love', emoji: '❤' })]) {
+      const s = setup();
+      await s.post(finish);
+      expect(s.sent()).toHaveLength(1);
+      await s.post(like);
+      expect(s.sent()).toHaveLength(3);
+      expect(s.sent()[2]).toContain(JSON.stringify(DEFAULT_CONFIG.phrases.appInvite).slice(1, -1));
+      expect(s.ai()).toEqual([]);
+    }
+  });
+  it('асуулт хүлээгээгүй үеийн reaction, буцаасан, уурласан reaction-д хариулахгүй', async () => {
+    const s = setup();
+    await s.post(react({ reaction: 'like', emoji: '👍' }));
+    await s.post(finish);
+    await s.post(react({ mid: 'b2', reaction: 'angry', emoji: '😠' }));
+    await s.post(react({ mid: 'b3', reaction: 'like', emoji: '👍', action: 'unreact' }));
+    expect(s.sent()).toHaveLength(1);
   });
 });
 

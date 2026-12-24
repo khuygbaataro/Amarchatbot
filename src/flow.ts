@@ -13,9 +13,13 @@ export type Input =
   | { type: 'payload'; payload: string; ad?: true }
   /** ad: Boost-ын зараас орж ирсэн. Зар өөрөө «Амар байна уу» гэж мэндэлсэн байгаа. */
   | { type: 'text'; text: string; ad?: true }
+  /** Манай зурвас дээр like, зүрх дарсан. */
+  | { type: 'reaction' }
   | { type: 'attachment' };
 
 export interface FlowDeps {
+  /** Тест саяхан эхэлсэн: хоёр дахь товшилтод дахин эхлүүлэхгүй. */
+  justStarted?: () => boolean;
   config: BotConfig;
   /** Нийтэлсэн хувилбар (0 = анхны). Хуучин асуумжийн товчийг таних зорилготой. */
   version: number;
@@ -95,8 +99,8 @@ function question(d: FlowDeps, answers: string): OutMessage {
   };
 }
 
-/** Тест эхлэх: юунд тустай, дараа нь юу болох, төлбөргүйг хэлээд 1-р асуулт. */
-const begin = (d: FlowDeps): OutMessage[] => [{ text: d.config.phrases.testIntro }, question(d, '')];
+/** Тест эхлэх: юунд тустай, дараа нь юу болох, төлбөргүйг хэлээд 1-р асуулт. Дөнгөж эхэлсэн бол давтахгүй. */
+const begin = (d: FlowDeps): OutMessage[] => (d.justStarted?.() ? [] : [{ text: d.config.phrases.testIntro }, question(d, '')]);
 
 /** Эхлээд асууна, холбоосыг зөвшөөрсний дараа л явуулна. */
 function appInvite(d: FlowDeps, answers: string): OutMessage {
@@ -202,6 +206,9 @@ const wantsTest = (t: string): boolean => TEST_ONLY.test(t) || (t.length <= 60 &
 
 const END = '( ээ| аа| даа| шүү| тэг| ee| aa| daa| shuu| teg)?[\\s!?.🙂🌿👍]*$';
 const YES = new RegExp(`^(тийм|тэг\\p{L}*|за|ок|окей|болно|болох|өгөөч|өгөөрэй|хүсэж байна|tiim|tiimee|teg\\p{L}*|za|zaa|ok|okey|okay|yes|bolno|ugooch|uguuch|ogooch|👍)${END}`, 'iu');
+/** Like, зөвшөөрсөн эможи дангаараа: «тийм». */
+export const LIKE = /^(like|лайк|(?:👍|👌|❤|♥|💚|🥰|😍|🙏|👏|😊|🙂)[\p{Emoji_Modifier}\ufe0f]*|\s)+$/iu;
+const isYes = (t: string): boolean => YES.test(t) || LIKE.test(t);
 const NO = new RegExp(`^(үгүй|хэрэггүй|болье|дараа|ugui|vgvi|ugu|hereggui|heregguie|boliy|daraa|no)${END}`, 'iu');
 const YES_APP = /^((тийм|тэгье|за|ok|tiim|tegey|za) )?(үзье|үзэе|үзнэ|сонирх\p{L}*|явуул\p{L}*|uz(ey|ie|ii|ne)|sonirh\p{L}*|y[av]*w?uul\p{L}*)[\s!?.🙂👍]*$/iu;
 const EXPLAIN = /тайлбар|tailbar/iu;
@@ -215,9 +222,9 @@ async function onText(d: FlowDeps, raw: string, ad = false): Promise<OutMessage[
   if (GREETING.test(text) || isReset(text)) return greeting(d, ad);
   const done = d.test?.answers.length === COUNT ? d.test : undefined;
   if (done) {
-    if (done.ask === 'app' && (YES.test(text) || YES_APP.test(text))) return appHow(d);
+    if (done.ask === 'app' && (isYes(text) || YES_APP.test(text))) return appHow(d);
     if (done.ask === 'explain' && !done.invited && NO.test(text)) return [appInvite(d, done.answers)];
-    if ((done.ask === 'explain' && YES.test(text)) || (!done.invited && text.length <= 60 && EXPLAIN.test(text) && !EXPLAIN_NOT.test(text))) return explanation(d, done.answers);
+    if ((done.ask === 'explain' && isYes(text)) || (!done.invited && text.length <= 60 && EXPLAIN.test(text) && !EXPLAIN_NOT.test(text))) return explanation(d, done.answers);
   }
   if (wantsTest(text)) return begin(d);
   if (/^[1-4]$/.test(text)) {
@@ -236,6 +243,13 @@ async function onText(d: FlowDeps, raw: string, ad = false): Promise<OutMessage[
   return [{ text: v.text }];
 }
 
+/** Асуулт хүлээж байвал «тийм», үгүй бол зүгээр like: хариу бичихгүй. */
+function onReaction(d: FlowDeps): OutMessage[] {
+  if (d.test?.answers.length !== COUNT) return [];
+  if (d.test.ask === 'explain') return explanation(d, d.test.answers);
+  return d.test.ask === 'app' ? appHow(d) : [];
+}
+
 export async function respond(input: Input, d: FlowDeps): Promise<OutMessage[]> {
   switch (input.type) {
     case 'start':
@@ -244,6 +258,8 @@ export async function respond(input: Input, d: FlowDeps): Promise<OutMessage[]> 
       return onPayload(d, input.payload, input.ad);
     case 'text':
       return onText(d, input.text, input.ad);
+    case 'reaction':
+      return onReaction(d);
     case 'attachment':
       return [{ text: texts.attachment }];
   }
