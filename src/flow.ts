@@ -10,8 +10,9 @@ import { anyRisk, COUNT, ITEMS, OPTIONS, scoreAnswers } from './rosenberg';
 
 export type Input =
   | { type: 'start' }
-  | { type: 'payload'; payload: string }
-  | { type: 'text'; text: string }
+  | { type: 'payload'; payload: string; ad?: true }
+  /** ad: Boost-ын зараас орж ирсэн. Зар өөрөө «Амар байна уу» гэж мэндэлсэн байгаа. */
+  | { type: 'text'; text: string; ad?: true }
   | { type: 'attachment' };
 
 export interface FlowDeps {
@@ -66,9 +67,21 @@ const withForms = (d: FlowDeps, text: string, place: 'start' | 'afterResult'): O
   return replies.length ? { text, replies } : { text };
 };
 
-function greeting(d: FlowDeps): OutMessage[] {
+/** Зар аль хэдийн мэндэлсэн: админы мэндчилгээний эхний «Амар байна уу?»-г давтахгүй. */
+export function adGreeting(c: BotConfig): string {
+  const full = c.phrases.greeting;
+  return full.replace(/^(сайн|амар)\s+(байна\s+)?уу[^\p{L}\d]*/iu, '') || full;
+}
+
+/** Зарын бэлэн асуулт: Meta өөрөө «Тэгье! …» гэж хариулсан байдаг. */
+export const isAdQuestion = (text: string): boolean => text.trim().replace(/[\s!?.]+$/u, '').toLowerCase() === texts.adQuestion.toLowerCase();
+
+/** Манай ботын өөрийн товч эсэх. Зарын асуулт өөр payload-той ирж болно. */
+export const isOwnPayload = (p: string): boolean => p === 'GET_STARTED' || (Object.values(PAYLOAD) as string[]).includes(p) || /^[TGEF]\|/.test(p);
+
+function greeting(d: FlowDeps, ad = false): OutMessage[] {
   const extra = d.config.links.find((l) => l.id !== APP_LINK_ID && l.place === 'start');
-  const text = d.config.phrases.greeting; // яг админы бичсэнээр
+  const text = ad ? adGreeting(d.config) : d.config.phrases.greeting; // яг админы бичсэнээр
   return extra ? [{ text }, withForms(d, linkText(extra), 'start')] : [withForms(d, text, 'start')];
 }
 
@@ -144,7 +157,7 @@ function form(d: FlowDeps, version: string, formId: string, questionId: string, 
   return [{ text: texts.formEnd }];
 }
 
-function onPayload(d: FlowDeps, payload: string): OutMessage[] {
+function onPayload(d: FlowDeps, payload: string, ad = false): OutMessage[] {
   switch (payload) {
     case PAYLOAD.start:
     case PAYLOAD.consent:
@@ -159,7 +172,7 @@ function onPayload(d: FlowDeps, payload: string): OutMessage[] {
     case PAYLOAD.talk:
       return d.ai ? [{ text: texts.talkOpen }] : [{ text: d.config.phrases.notUnderstood }];
     case 'GET_STARTED':
-      return greeting(d);
+      return greeting(d, ad);
   }
   // G, E, TALK, APP: өмнөх хувилбарын товч чатад үлдсэн байж болно.
   const t = /^[TG]\|1\|([0-3]{1,10})$/.exec(payload);
@@ -192,12 +205,12 @@ const YES_APP = /^((тийм|тэгье|за|ok|tiim|tegey|za) )?(үзье|үз�
 const EXPLAIN = /тайлбар|tailbar/iu;
 const EXPLAIN_NOT = /гүй|битгий|gui(?!\p{L})|gu(?!\p{L})|gvi|bitgii/iu;
 
-async function onText(d: FlowDeps, raw: string): Promise<OutMessage[]> {
+async function onText(d: FlowDeps, raw: string, ad = false): Promise<OutMessage[]> {
   const text = raw.trim();
   // Юунаас ч өмнө. Илэрвэл AI дуудахгүй, тест, апп санал болгохгүй.
   if (detectCrisis(text).crisis) return [{ text: texts.crisis }];
   if (!text) return [{ text: d.config.phrases.notUnderstood }];
-  if (GREETING.test(text) || isReset(text)) return greeting(d);
+  if (GREETING.test(text) || isReset(text)) return greeting(d, ad);
   const done = d.test?.answers.length === COUNT ? d.test : undefined;
   if (done) {
     if (done.ask === 'app' && (YES.test(text) || YES_APP.test(text))) return appHow(d);
@@ -226,9 +239,9 @@ export async function respond(input: Input, d: FlowDeps): Promise<OutMessage[]> 
     case 'start':
       return greeting(d);
     case 'payload':
-      return onPayload(d, input.payload);
+      return onPayload(d, input.payload, input.ad);
     case 'text':
-      return onText(d, input.text);
+      return onText(d, input.text, input.ad);
     case 'attachment':
       return [{ text: texts.attachment }];
   }

@@ -4,7 +4,7 @@ import { detectCrisis } from '../source/crisis';
 import texts from '../content/bot.json';
 import { openAi } from './ai';
 import type { AiVerdict, FetchLike, Turn } from './ai';
-import { isReset, PAYLOAD, respond } from './flow';
+import { adGreeting, isAdQuestion, isReset, PAYLOAD, respond } from './flow';
 import type { FlowDeps, Input, TestState } from './flow';
 import type { OutMessage } from './messages';
 import { COUNT, scoreAnswers } from './rosenberg';
@@ -14,6 +14,8 @@ import type { Event, Sender } from './messenger';
 
 type Env = Record<string, string | undefined>;
 const MAX_BODY = 256 * 1024;
+/** Зарын автомат хариу («Тэгье! …») түрүүлж очихыг хүлээнэ. */
+const AD_REPLY_MS = 2000;
 
 /** Ярианы ой: сүүлийн 6 солилцоо, 30 минут. */
 const TALK_TURNS = 12;
@@ -82,6 +84,8 @@ function resultFor(test: TestState | undefined): string {
 /** Хариу бэлдэнэ, чөлөөт яриаг түр санана. Webhook, админы туршилт хоёул үүгээр явна. */
 export async function converse(input: Input, d: Pick<FlowDeps, 'config' | 'version'>, mem: ReturnType<typeof memory>, key: string, call: Call | null): Promise<OutMessage[]> {
   if (input.type === 'start' || (input.type === 'payload' && input.payload === 'GET_STARTED') || (input.type === 'text' && isReset(input.text))) mem.forget(key);
+  // Зарын мэндчилгээг AI мэднэ: дахин мэндлэхгүй, «сайн, та?» гэхэд ойлгоно.
+  if (call && 'ad' in input && input.ad && !mem.talk(key).turns.length) mem.remember(key, { role: 'assistant', text: texts.adOpen });
   const { turns, test } = mem.talk(key);
   const ai = call
     ? async (text: string): Promise<AiVerdict> => {
@@ -105,7 +109,8 @@ export async function converse(input: Input, d: Pick<FlowDeps, 'config' | 'versi
     },
   });
   // Мэндчилгээнд юу асуусныг AI мэднэ: «Тест бөглөх үү?» → «тийм».
-  if (call && out[0]?.text === d.config.phrases.greeting) mem.remember(key, { role: 'assistant', text: d.config.phrases.greeting });
+  const first = out[0]?.text;
+  if (call && first && (first === d.config.phrases.greeting || first === adGreeting(d.config))) mem.remember(key, { role: 'assistant', text: first });
   // «Хамт ярилцъя»: AI юу асуусныг мэдэж үргэлжлүүлнэ. Оноо, хариулт энд орохгүй.
   if (call && input.type === 'payload' && input.payload === PAYLOAD.talk) mem.remember(key, { role: 'assistant', text: texts.talkOpen });
   // Аюулын зурвасыг өөрийг нь санахгүй: зөвхөн тусламжийн утас өгснөө мэдэж, дараа нь болгоомжтой ярина.
@@ -123,6 +128,7 @@ export interface WebhookDeps {
   /** Vercel-ийн waitUntil: хариу буцсаны дараа ажлыг дуусгана. */
   background: (p: Promise<unknown>) => void;
   fetch?: FetchLike;
+  wait?: (ms: number) => Promise<void>;
 }
 
 function same(a: string, b: string): boolean {
@@ -153,6 +159,10 @@ export async function handleEvent(e: Event, d: WebhookDeps, sender: Sender): Pro
           return call(text, history, result);
         }
       : null;
+  if (e.input.type === 'text' && isAdQuestion(e.input.text)) {
+    await sender.typing(e.psid);
+    await (d.wait ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(AD_REPLY_MS);
+  }
   for (const m of await converse(e.input, { config, version }, d.memory, e.psid, talk)) {
     // Дараалал алдагдахгүй: өмнөх нь очоогүй бол дараагийнхыг илгээхгүй.
     if (!(await sender.send(e.psid, m))) return;

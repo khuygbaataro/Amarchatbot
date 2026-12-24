@@ -16,19 +16,20 @@ function setup(openai: () => Response | Promise<Response> = () => Response.json(
   const calls: { url: string; body: Record<string, unknown>; init: RequestInit }[] = [];
   const jobs: Promise<unknown>[] = [];
   const mem = memory();
+  const wait = vi.fn(async () => {});
   const f = async (url: string, init: RequestInit) => {
     calls.push({ url, body: JSON.parse(String(init.body)) as Record<string, unknown>, init });
     return url.includes('openai') ? openai() : Response.json({ ok: true });
   };
   const post = async (body: string, signature: string | null = sign(body)) => {
     const res = await receive(new Request('https://bot.test/api/webhook', { method: 'POST', body, headers: signature ? { 'x-hub-signature-256': signature } : {} }), {
-      env: { ...env, ...over }, live: async () => ({ config: DEFAULT_CONFIG, version: 0 }), memory: mem, background: (p) => jobs.push(p), fetch: f,
+      env: { ...env, ...over }, live: async () => ({ config: DEFAULT_CONFIG, version: 0 }), memory: mem, background: (p) => jobs.push(p), fetch: f, wait,
     });
     await Promise.all(jobs);
     return res;
   };
   const sent = () => calls.filter((c) => c.body.message).map((c) => JSON.stringify(c.body.message));
-  return { post, calls, sent, ai: () => calls.filter((c) => c.url.includes('openai')) };
+  return { post, calls, sent, wait, ai: () => calls.filter((c) => c.url.includes('openai')) };
 }
 afterEach(() => vi.restoreAllMocks());
 
@@ -93,6 +94,54 @@ describe('webhook', () => {
     for (let i = 0; i < 25; i += 1) await s.post(event({ text: 'Ядраад байна' }, `m${i}`));
     expect(s.ai()).toHaveLength(20);
     expect(s.sent()).toHaveLength(25);
+  });
+});
+
+describe('Boost-ын зараас ирсэн хүн', () => {
+  const ref = { referral: { source: 'ADS', type: 'OPEN_THREAD', ad_id: '1' } };
+  const postback = (p: object) => JSON.stringify({ object: 'page', entry: [{ messaging: [{ sender: { id: 'PSID-1' }, postback: { mid: 'p1', ...p } }] }] });
+
+  it('зарын асуулт → автомат хариуг хүлээгээд шууд 1-р асуулт, мэндчилгээгүй', async () => {
+    for (const body of [
+      event({ text: texts.adQuestion, ...ref }),
+      event({ text: texts.adQuestion }),
+      event({ text: texts.adQuestion, quick_reply: { payload: 'meta-faq-1' } }),
+      postback({ title: texts.adQuestion, payload: 'meta-faq-1' }),
+      postback({ title: texts.adQuestion }),
+    ]) {
+      const s = setup();
+      await s.post(body);
+      expect(s.sent()).toHaveLength(1);
+      expect(s.sent()[0]).toContain('1/10');
+      expect(s.sent()[0]).not.toMatch(/байна уу|Тэгье/);
+      expect(s.wait).toHaveBeenCalledTimes(1);
+      expect(s.ai()).toEqual([]);
+    }
+  });
+  it('зарын мэндчилгээнд мэндэлбэл «Амар байна уу» гэж давтахгүй; зараас биш бол хэвээр', async () => {
+    const s = setup();
+    await s.post(event({ text: 'Амар байна уу', ...ref }));
+    expect(s.sent()).toHaveLength(1);
+    expect(s.sent()[0]).toContain('Сэтгэлд байгаа зүйлээ');
+    expect(s.sent()[0]).not.toContain('Амар байна уу');
+    const plain = setup();
+    await plain.post(event({ text: 'Амар байна уу' }));
+    expect(plain.sent()[0]).toContain('Амар байна уу');
+    expect(plain.wait).not.toHaveBeenCalled();
+  });
+  it('AI зарын мэндчилгээг мэднэ; аюулын үг зараас ирсэн ч тусламж руу', async () => {
+    const s = setup();
+    await s.post(event({ text: 'Ядраад байна', ...ref }));
+    expect(JSON.stringify(s.ai()[0]?.body.input)).toContain(texts.adOpen);
+    const c = setup();
+    await c.post(event({ text: 'amia horlohiig husej bna', ...ref }));
+    expect(c.ai()).toEqual([]);
+    expect(c.sent().join()).toContain('1800-2000');
+  });
+  it('өөрийн товч хэвээр ажиллана', async () => {
+    const s = setup();
+    await s.post(event({ text: '2', quick_reply: { payload: 'T|1|1' } }));
+    expect(s.sent()[0]).toContain('2/10');
   });
 });
 

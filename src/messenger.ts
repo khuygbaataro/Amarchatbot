@@ -1,6 +1,7 @@
 // Meta Messenger: гарын үсэг, event задлах, илгээх.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { FetchLike } from './ai';
+import { isOwnPayload } from './flow';
 import type { Input } from './flow';
 import type { OutMessage } from './messages';
 
@@ -21,6 +22,13 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 
+/** Click-to-Messenger зараас ирсэн эсэх. */
+const fromAd = (v: unknown): { ad?: true } => (isObj(v) && isObj(v.referral) && v.referral.source === 'ADS' ? { ad: true } : {});
+
+/** Танихгүй payload (зарын бэлэн асуулт г.м.) бол товчны бичвэрийг хэрэглэгчийн бичсэн зурвас гэж үзнэ. */
+const tapped = (payload: string, title: string | null, ad: { ad?: true }): Input =>
+  title && !isOwnPayload(payload) ? { type: 'text', text: title, ...ad } : { type: 'payload', payload, ...ad };
+
 /** Хэрэглэгчийн зурвас, товч дарсныг л авна. echo, delivery, read, reaction г.м.-ийг алгасна. */
 export function parseEvents(body: unknown): Event[] {
   if (!isObj(body) || body.object !== 'page') return [];
@@ -30,8 +38,9 @@ export function parseEvents(body: unknown): Event[] {
       const psid = isObj(e) && isObj(e.sender) ? str(e.sender.id) : null;
       if (!isObj(e) || !psid) continue;
       if (isObj(e.postback)) {
-        const payload = str(e.postback.payload);
-        if (payload !== null) out.push({ psid, mid: str(e.postback.mid), input: { type: 'payload', payload } });
+        const title = str(e.postback.title);
+        const payload = str(e.postback.payload) ?? (title ? '' : null);
+        if (payload !== null) out.push({ psid, mid: str(e.postback.mid), input: tapped(payload, title, fromAd(e.postback)) });
         continue;
       }
       const m = e.message;
@@ -39,8 +48,8 @@ export function parseEvents(body: unknown): Event[] {
       const mid = str(m.mid);
       const quick = isObj(m.quick_reply) ? str(m.quick_reply.payload) : null;
       const text = str(m.text);
-      if (quick !== null) out.push({ psid, mid, input: { type: 'payload', payload: quick } });
-      else if (text !== null) out.push({ psid, mid, input: { type: 'text', text } });
+      if (quick !== null) out.push({ psid, mid, input: tapped(quick, text, fromAd(m)) });
+      else if (text !== null) out.push({ psid, mid, input: { type: 'text', text, ...fromAd(m) } });
       else if (arr(m.attachments).length > 0) out.push({ psid, mid, input: { type: 'attachment' } });
     }
   }
