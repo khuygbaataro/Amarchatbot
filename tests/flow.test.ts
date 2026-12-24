@@ -64,14 +64,16 @@ describe('тестийн урсгал', () => {
     const { out, seen } = await run('4143114114');
     expect(seen).toHaveLength(11);
     ITEMS.forEach((q, i) => {
-      expect(seen[i]).toHaveLength(1);
-      const m = seen[i]?.[0];
+      expect(seen[i]).toHaveLength(i === 0 ? 2 : 1);
+      const m = seen[i]?.at(-1);
       expect(m?.text).toContain(`${i + 1}/10`);
       expect(m?.text).toContain(q);
-      expect(m?.text.startsWith(DEFAULT_CONFIG.phrases.testIntro)).toBe(i === 0);
       for (const o of OPTIONS) expect(m?.text).toContain(`${o.shown} – ${o.text}`);
       expect(m?.replies?.map((r) => r.title)).toEqual(['1', '2', '3', '4']);
     });
+    // Эхлэхийн өмнө нэг удаа: юунд тустай, дараа нь юу болох, төлбөргүй.
+    expect(seen[0]?.[0]).toEqual({ text: DEFAULT_CONFIG.phrases.testIntro });
+    expect(DEFAULT_CONFIG.phrases.testIntro).toMatch(/тусална[^]*дүнгээ[^]*төлбөргүй/);
     expect(out).toHaveLength(1);
     expect(all(out)).toMatch(/39 \/ 40/);
     expect(all(out)).toContain('онош биш');
@@ -158,10 +160,10 @@ describe('чөлөөт яриа, асуумж', () => {
   it('тест хүсвэл шууд эхлүүлнэ, татгалзсан, оноо асуусан бол үгүй', async () => {
     const no = deps({ ai: async () => ({ kind: 'reply', text: 'Ойлголоо.' }) });
     for (const t of ['test baina uu', 'test ugmuur baina', 'тест өгмөөр байна', 'Тест бөглөе', 'test ehluuley', 'тест'])
-      expect([t, (await type(t, no))[0]?.text.includes(`1/10`)]).toEqual([t, true]);
+      expect([t, (await type(t, no))[1]?.text.includes(`1/10`)]).toEqual([t, true]);
     for (const t of ['тест өгөхгүй', 'test ugmuurgui baina', 'тест өгсөн чинь оноо бага гарлаа', 'test ugsun', 'шинээр ажилд ороод ядарч байна', 'маргааш шалгалттай, стресстэй байна'])
       expect([t, (await type(t, no))[0]?.text]).toEqual([t, 'Ойлголоо.']);
-    expect((await type('тийм', deps({ ai: async () => ({ kind: 'reply', text: 'За.', test: true }) })))[0]?.text).toContain('1/10');
+    expect((await type('тийм', deps({ ai: async () => ({ kind: 'reply', text: 'За.', test: true }) })))[1]?.text).toContain('1/10');
   });
   it('AI аппыг санал зөвшөөрснийг таньвал заавар, холбоос; чатад OpenAI-ийн тухай бичихгүй', async () => {
     const reply = (app: boolean) => deps({ ai: async () => ({ kind: 'reply', text: 'Ойлголоо.', app }) });

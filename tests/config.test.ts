@@ -31,6 +31,7 @@ describe('тохиргооны шалгалт', () => {
     expect(p('Амиа хорлох тухай')).toEqual(['botDanger']);
     expect(p('Танд гутрал байна')).toEqual(['botDiagnosis']);
     expect(p('Таныг эдгээнэ')).toEqual(['botPromise']);
+    expect(p('Өөрийгөө хэр үнэлдэг гэдгээ мэдээрэй. Эдгээр асуулт тусална.')).toEqual([]);
     expect(p('Сэтгэл зүйч үнэгүй зөвлөнө')).toEqual(['botPromise']);
     expect(p('Зөвхөн өнөөдөр үнэгүй')).toEqual(['botScarcity']);
     expect(p('Би онош тавихгүй. Үнэгүй шүү.')).toEqual([]);

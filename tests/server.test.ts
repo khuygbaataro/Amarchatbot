@@ -111,9 +111,10 @@ describe('Boost-ын зараас ирсэн хүн', () => {
     ]) {
       const s = setup();
       await s.post(body);
-      expect(s.sent()).toHaveLength(1);
-      expect(s.sent()[0]).toContain('1/10');
-      expect(s.sent()[0]).not.toMatch(/байна уу|Тэгье/);
+      expect(s.sent()).toHaveLength(2);
+      expect(s.sent()[0]).toContain('төлбөргүй');
+      expect(s.sent()[1]).toContain('1/10');
+      expect(s.sent().join()).not.toMatch(/байна уу|Тэгье/);
       expect(s.wait).toHaveBeenCalledTimes(1);
       expect(s.ai()).toEqual([]);
     }
@@ -185,7 +186,7 @@ describe('ярианы түр ой', () => {
     const mem = memory();
     const call = ok();
     const say = async (t: string) => (await converse(text(t), start, mem, 'a', call)).map((m) => m.text);
-    expect((await say('test bugluy'))[0]).toContain('1/10');
+    expect((await say('test bugluy'))[1]).toContain('1/10');
     for (let i = 2; i <= 10; i += 1) expect((await say('4'))[0]).toContain(`${i}/10`);
     expect((await say('4'))[0]).toContain('25 / 40');
     expect(await say('tiim')).toHaveLength(2);
@@ -234,7 +235,7 @@ describe('ярианы түр ой', () => {
 
 describe('AI хариуны шүүлтүүр', () => {
   it('«эдгээр», «төгс хүн гэж байдаггүй» зөв; эдгээнэ гэж амлахгүй', () => {
-    for (const x of ['Эдгээр бодол танд хүнд санагдаж байгаа байх.', 'Төгс хүн гэж байдаггүй шүү дээ.']) expect(safeReply(x)).toBe(x);
+    for (const x of ['Өөрийгөө зэмлэдгээ, хатуу ханддаг гэдгээ анзаарсан нь чухал.', 'Эдгээр бодол танд хүнд санагдаж байгаа байх.', 'Төгс хүн гэж байдаггүй шүү дээ.']) expect(safeReply(x)).toBe(x);
     for (const x of ['Энэ таныг эдгээнэ.', 'Сэтгэлээ эдгээрэй.', 'Та төгс хүн.']) expect(safeReply(x)).toBeNull();
   });
   it('аюултай, хориотой хариуг хаяна', () => {

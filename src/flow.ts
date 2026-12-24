@@ -89,12 +89,14 @@ function question(d: FlowDeps, answers: string): OutMessage {
   d.note?.({ answers, invited: d.test?.invited }, answers ? undefined : texts.aiSaysStarted);
   const n = answers.length + 1;
   const options = OPTIONS.map((o) => `${o.shown} – ${o.text}`).join('\n');
-  const intro = answers ? '' : `${d.config.phrases.testIntro}\n\n`;
   return {
-    text: `${intro}${n}/${COUNT}\n\n${ITEMS[n - 1]}\n\n${options}`,
+    text: `${n}/${COUNT}\n\n${ITEMS[n - 1]}\n\n${options}`,
     replies: OPTIONS.map((o) => ({ title: o.shown, payload: testPayload(answers + o.v) })),
   };
 }
+
+/** Тест эхлэх: юунд тустай, дараа нь юу болох, төлбөргүйг хэлээд 1-р асуулт. */
+const begin = (d: FlowDeps): OutMessage[] => [{ text: d.config.phrases.testIntro }, question(d, '')];
 
 /** Эхлээд асууна, холбоосыг зөвшөөрсний дараа л явуулна. */
 function appInvite(d: FlowDeps, answers: string): OutMessage {
@@ -161,7 +163,7 @@ function onPayload(d: FlowDeps, payload: string, ad = false): OutMessage[] {
   switch (payload) {
     case PAYLOAD.start:
     case PAYLOAD.consent:
-      return [question(d, '')];
+      return begin(d);
     case PAYLOAD.decline:
     case PAYLOAD.finish:
       return [{ text: texts.declined }];
@@ -217,7 +219,7 @@ async function onText(d: FlowDeps, raw: string, ad = false): Promise<OutMessage[
     if (done.ask === 'explain' && !done.invited && NO.test(text)) return [appInvite(d, done.answers)];
     if ((done.ask === 'explain' && YES.test(text)) || (!done.invited && text.length <= 60 && EXPLAIN.test(text) && !EXPLAIN_NOT.test(text))) return explanation(d, done.answers);
   }
-  if (wantsTest(text)) return [question(d, '')];
+  if (wantsTest(text)) return begin(d);
   if (/^[1-4]$/.test(text)) {
     // Товч дарахын оронд тоогоо бичсэн.
     if (d.test && !done) return test(d, d.test.answers + String(Number(text) - 1));
@@ -227,7 +229,7 @@ async function onText(d: FlowDeps, raw: string, ad = false): Promise<OutMessage[
   const v = await d.ai(text.slice(0, 1000));
   if (v.kind === 'concern') return [{ text: texts.crisis }];
   if (v.kind === 'fallback') return [{ text: texts.aiFallback }];
-  if (v.test) return [question(d, '')];
+  if (v.test) return begin(d);
   if (v.explain && done) return explanation(d, done.answers);
   if (v.app) return appHow(d);
   if (done?.ask) d.note?.({ ...done, ask: undefined });
